@@ -2,8 +2,8 @@ import './index.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
-import { initStore } from './src/store/yjs-store';
-import { startSync } from './src/sync/lan-sync';
+import { initStore, pruneAudit } from './src/store/yjs-store';
+import { startSync, loadSyncConfig } from './src/sync/lan-sync';
 import { JoinScreen } from './components/JoinScreen';
 import { initAutoBackup } from './src/backup/auto-backup';
 
@@ -19,7 +19,12 @@ initStore().then(info => {
   if (info.error) console.warn('[store] legacy mode:', info.error);
   // انضمام لمجموعة مزامنة: ننتظر بيانات المجموعة قبل عرض التطبيق
   if (info.joinPending) { root.render(<JoinScreen />); return; }
-  if (info.mode === 'yjs') startSync();
+  if (info.mode === 'yjs') {
+    startSync();
+    // تقليم سجل العمليات يقوم به جهاز واحد (المركز أو جهاز بلا مزامنة) تفادياً للحذف المزدوج
+    const c = loadSyncConfig();
+    if (!c || c.role === 'hub') pruneAudit();
+  }
   initAutoBackup();
   root.render(
     <React.StrictMode>

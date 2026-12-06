@@ -122,6 +122,21 @@ When `settings.allowCartPriceEdit` is `true` and `currentUser.role === 'admin'`,
 - **Android:** `capacitor.config.ts` has `server.cleartext: true`, and `patch-android-manifest.js` adds `usesCleartextTraffic`, needed for `ws://` on the LAN.
 - **Vite dev gotcha:** after editing a module while dev is running, `import('/src/...')` from a test can return a *different* instance than the app's (because of the HMR `?t=` URL). Restart Vite before Playwright tests that import store/sync modules.
 
+### Device management, revocation, audit log (phase 5)
+- Each device has an X25519 identity (`localStorage['matjari_device_identity']`, `@noble/curves`). The registry lives in the doc as `Y.Map 'devices'` (id → `{name, platform, role, pub, firstSeen, lastSeen}`). Each device writes its own entry on connect, re-writing it at most hourly. Revocations go in a separate `Y.Map 'revoked'`, so a member's own entry write can never clobber a revocation.
+- **Pairing v2:** `MATJARI-SYNC|2|KEY|hosts|name|hubPubHex`. Members store `hubPub` to authenticate rekeys; v1 pairings are still accepted.
+- **`revokeDevice(id)` (hub only):**
+  1. Marks the device in `revoked`. The device sees this and stops; this is UX only.
+  2. Generates a new 16-byte group key and sends `MSG_REKEY {epoch, from, env}`. `env[deviceId]` is the new key sealed with sha256(ECDH(hub, device)), so the revoked device cannot read it.
+  3. Saves `oldKeys` (last 5).
+- **Hub legacy listeners:** the hub keeps one socket per old room and answers a PRESENCE from a non-revoked device with that device's envelope. No doc sync happens in old rooms. This is how devices that were offline at rotation catch up.
+- **Engine robustness:** a `gen` counter makes stale connect loops exit. React StrictMode double-runs effects in dev, which used to start two loops.
+- **Audit:** `Y.Array 'audit'`, synced to the group.
+  - `storeSet` diffs each collection and appends `{t, dev, devName, user, col, add, upd, del}`, with labels from `name/username/customerName/...` and at most 20 names. Settings changes list the changed keys. Login, logout and sync events are logged too.
+  - Migration and restore fills do not log. `pruneAudit()` keeps 10 000 entries and runs only on the hub or a device without sync.
+  - UI: `components/AuditSection.tsx` (search, section/device filters, CSV export).
+- **Known window:** two stale members that come back on the old key at the same time can exchange data in the old room until the hub hands them the new key (milliseconds).
+
 ### Auto backups
 `src/backup/auto-backup.ts` + `components/BackupSection.tsx`. Each device keeps its own copies.
 - **Storage:** IndexedDB DB `matjari-auto-backups`. A file copy goes to Electron `userData/backups` (IPC `backup-write/delete/dir/open-dir`, filename-guarded) or Android `Documents/Matjari/backups`.

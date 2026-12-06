@@ -5,13 +5,14 @@
  */
 import React, { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Wifi, WifiOff, QrCode, Keyboard, Server, LogOut, RefreshCw, Copy, Monitor, Smartphone, Globe } from 'lucide-react';
+import { Wifi, WifiOff, QrCode, Keyboard, Server, LogOut, RefreshCw, Copy, Monitor, Smartphone, Globe, Ban } from 'lucide-react';
 import { BarcodeScanner } from './BarcodeScanner';
 import { getStoreInfo, prepareJoin } from '../src/store/yjs-store';
 import {
   onSyncStatus, SyncStatus, loadSyncConfig, createHub, leaveGroup, startSync, configureMember,
   decodePairing, currentPairing, formatKeyCode, isHubCapable, isValidKeyCode, normalizeHost,
   getDeviceName, setDeviceName, detectPlatform, PairingInfo, DEFAULT_SYNC_PORT,
+  listDevices, onDevicesChange, revokeDevice, getDeviceId,
 } from '../src/sync/lan-sync';
 
 interface Props { t: any; storeName?: string }
@@ -38,6 +39,16 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
   const yjsOK = getStoreInfo().mode === 'yjs';
 
   useEffect(() => onSyncStatus(setSt), []);
+  const [devices, setDevices] = useState(listDevices());
+  useEffect(() => { setDevices(listDevices()); return onDevicesChange(() => setDevices(listDevices())); }, [cfg]);
+
+  const revoke = async (id: string, name: string) => {
+    if (!window.confirm(t.sync_revoke_confirm ||
+      `سحب صلاحية «${name}»؟\nيتوقف عن المزامنة فوراً ويتغيّر مفتاح المجموعة؛ باقي الأجهزة تستلم المفتاح الجديد تلقائياً.\nالبيانات الموجودة عليه حالياً تبقى عليه.`)) return;
+    if (!askAdmin(t)) return;
+    await revokeDevice(id);
+    refresh();
+  };
 
   const refresh = () => setCfg(loadSyncConfig());
 
@@ -191,6 +202,34 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
                       </p>
                     )}
                   </div>
+                </div>
+              )}
+
+              {devices.length > 0 && (
+                <div className="bg-gray-50 dark:bg-[#111827] p-4 rounded-2xl mb-4">
+                  <p className="text-[10px] font-black text-gray-500 dark:text-gray-400 mb-2 text-center">{t.sync_all_devices || 'أجهزة المجموعة'}</p>
+                  <ul className="space-y-1.5">
+                    {devices.map(d => {
+                      const live = d.id === getDeviceId() ? online : !!st?.peers.some(p => p.id === d.id);
+                      return (
+                        <li key={d.id} className={`flex items-center gap-2 text-xs dark:text-white ${d.revoked ? 'opacity-50' : ''}`}>
+                          <span className="flex items-center gap-2 font-bold"><PlatformIcon p={d.platform} /> {d.name}
+                            {d.role === 'hub' && <span className="text-[10px] text-primary">({t.sync_hub_short || 'مركز'})</span>}
+                            {d.id === getDeviceId() && <span className="text-[10px] text-gray-500">({t.sync_this || 'هذا الجهاز'})</span>}
+                          </span>
+                          <span className="flex-1" />
+                          <span className={`text-[10px] ${d.revoked ? 'text-red-500' : live ? 'text-green-600' : 'text-gray-500'}`}
+                            title={d.revoked ? `${new Date(d.revoked.at).toLocaleString('ar-MA')} — ${d.revoked.by}` : ''}>
+                            {d.revoked ? (t.sync_revoked || 'مسحوب') : live ? (t.sync_online || 'متصل الآن') : `${t.sync_last_seen || 'آخر ظهور'} ${new Date(d.lastSeen).toLocaleString('ar-MA', { dateStyle: 'short', timeStyle: 'short' })}`}
+                          </span>
+                          {cfg.role === 'hub' && !d.revoked && d.id !== getDeviceId() && (
+                            <button onClick={() => revoke(d.id, d.name)} title={t.sync_revoke || 'سحب الصلاحية'}
+                              className="p-1.5 rounded-lg bg-red-500 text-white"><Ban size={12} /></button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
               )}
 

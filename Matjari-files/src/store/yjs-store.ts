@@ -148,7 +148,8 @@ export const storeGet = <T,>(key: StoreKey, fallback: T): T => {
 };
 
 // ─── كتابة ───────────────────────────────────────────────────
-const writeCollection = (key: CollectionKey, arr: any[]) => {
+type Changes = { add: any[]; upd: any[]; del: any[] };
+const writeCollection = (key: CollectionKey, arr: any[], ch?: Changes) => {
   const m = ymap(key);
   const meta = ymap('meta');
   const keys = keysFor(arr);
@@ -156,7 +157,7 @@ const writeCollection = (key: CollectionKey, arr: any[]) => {
   const keySet = new Set(keys);
 
   // حذف السجلات التي لم تعد موجودة
-  m.forEach((_v, k) => { if (!keySet.has(k)) { m.delete(k); cache.delete(k); } });
+  m.forEach((v, k) => { if (!keySet.has(k)) { ch?.del.push((v as Entry).v); m.delete(k); cache.delete(k); } });
 
   // ترتيب كسري: السجل الموجود يحتفظ بمفتاح ترتيبه، الجديد يأخذ قيمة بين جاريه
   const orderOf = (i: number): number | undefined => {
@@ -171,6 +172,7 @@ const writeCollection = (key: CollectionKey, arr: any[]) => {
       if (cache.get(k) === rec) continue; // نفس المرجع ⇒ لم يتغيّر
       if (sameJSON(existing.v, rec)) { cache.set(k, rec); continue; }
       m.set(k, { v: rec, o: existing.o });
+      ch?.upd.push(rec);
     } else {
       let prev: number | undefined;
       for (let j = i - 1; j >= 0 && prev === undefined; j--) prev = orderOf(j);
@@ -181,6 +183,7 @@ const writeCollection = (key: CollectionKey, arr: any[]) => {
         : next !== undefined ? next - 1
         : i;
       m.set(k, { v: rec, o });
+      ch?.add.push(rec);
     }
     cache.set(k, rec);
   }
@@ -188,7 +191,7 @@ const writeCollection = (key: CollectionKey, arr: any[]) => {
   if (!meta.get(`has:${key}`)) meta.set(`has:${key}`, true);
 };
 
-const writeSettings = (obj: any) => {
+const writeSettings = (obj: any, changed?: string[]) => {
   const m = ymap('settings');
   const src = obj || {};
   // إعدادات الجهاز ⇒ localStorage فقط
@@ -202,6 +205,7 @@ const writeSettings = (obj: any) => {
     const cur = m.get(k);
     if (cur === v || sameJSON(cur, v)) return;
     m.set(k, v);
+    changed?.push(k);
   });
 };
 
@@ -211,8 +215,18 @@ export const storeSet = (data: Partial<Record<StoreKey, any>>) => {
   if (info.mode !== 'yjs' || !doc) { notifyChange(); return; }
   doc.transact(() => {
     Object.entries(data).forEach(([k, v]) => {
-      if (k === 'settings') writeSettings(v);
-      else if ((COLLECTIONS as readonly string[]).includes(k)) writeCollection(k as CollectionKey, Array.isArray(v) ? v : []);
+      if (k === 'settings') {
+        const changed: string[] = [];
+        writeSettings(v, changed);
+        if (changed.length) audit({ col: 'settings', upd: changed });
+      } else if ((COLLECTIONS as readonly string[]).includes(k)) {
+        const ch: Changes = { add: [], upd: [], del: [] };
+        writeCollection(k as CollectionKey, Array.isArray(v) ? v : [], ch);
+        // جلسات الموظفين تتكرر مع كل دخول/خروج (مسجّلان أصلاً كأحداث) ⇒ لا نسجّلها
+        if (k !== 'employeeSessions' && (ch.add.length || ch.upd.length || ch.del.length)) {
+          audit({ col: k, add: ch.add.map(labelOf), upd: ch.upd.map(labelOf), del: ch.del.map(labelOf) });
+        }
+      }
     });
   }, LOCAL_ORIGIN);
 };
@@ -383,6 +397,7 @@ export const initStore = async (): Promise<StoreInfo> => {
       const v = k === 'settings' ? readSettings() : (ymap(k).size || meta.get(`has:${k}`)) ? readCollection(k) : undefined;
       if (v !== undefined) lsWrite(k, v);
     });
+    auditOn = true;
     info = {
       mode: 'yjs',
       migratedAt: meta.get('migratedAt'),
@@ -458,6 +473,64 @@ export const cancelJoin = async (): Promise<boolean> => {
     localStorage.removeItem(JOIN_PENDING_KEY);
     return !err;
   } catch { localStorage.removeItem(JOIN_PENDING_KEY); return false; }
+};
+
+// ─── سجل العمليات (Y.Array «audit» — يُزامَن مع المجموعة) ────────
+export interface AuditEntry {
+  t: number;            // الوقت
+  dev: string;          // معرّف الجهاز
+  devName: string;      // اسم الجهاز
+  user: string;         // المستخدم المسجّل
+  col: string;          // المجموعة (products...) أو حدث (login, sync...)
+  add?: string[]; upd?: string[]; del?: string[];
+  note?: string;
+}
+const AUDIT_MAX = 10000;
+const AUDIT_NAMES = 20;
+/** اسم مختصر لسجل (للعرض في السجل) */
+const labelOf = (r: any): string => {
+  if (!r || typeof r !== 'object') return String(r);
+  const v = r.name || r.username || r.customerName || r.supplierName || r.invoiceNumber || r.title || r.id || '?';
+  return String(v).slice(0, 60);
+};
+const currentUserName = (): string => {
+  try { const u = JSON.parse(localStorage.getItem('currentUser') || 'null'); return u ? (u.name || u.username || '') : ''; } catch { return ''; }
+};
+const deviceInfo = () => {
+  let dev = localStorage.getItem('matjari_device_id');
+  if (!dev) {
+    const b = new Uint8Array(8); crypto.getRandomValues(b);
+    dev = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem('matjari_device_id', dev);
+  }
+  const w = window as any;
+  const fallback = w.electronAPI ? 'حاسوب لينكس' : w.Capacitor?.isNativePlatform?.() ? 'هاتف أندرويد' : 'متصفح';
+  return { dev, devName: localStorage.getItem('matjari_device_name') || fallback };
+};
+const cap = (a?: string[]) => a && a.length ? (a.length > AUDIT_NAMES ? [...a.slice(0, AUDIT_NAMES), `+${a.length - AUDIT_NAMES}`] : a) : undefined;
+
+/** تسجيل عملية (يُستدعى داخل معاملة storeSet أو منفرداً لأحداث مثل الدخول) */
+export const audit = (e: Partial<AuditEntry> & { col: string }) => {
+  if (info.mode !== 'yjs' || !doc || !auditOn) return;
+  const entry: AuditEntry = { t: Date.now(), ...deviceInfo(), user: currentUserName(), ...e,
+    add: cap(e.add), upd: cap(e.upd), del: cap(e.del) } as AuditEntry;
+  Object.keys(entry).forEach(k => (entry as any)[k] === undefined && delete (entry as any)[k]);
+  const arr = doc.getArray<AuditEntry>('audit');
+  const push = () => arr.push([entry]);
+  if ((doc as any)._transaction) push(); else doc.transact(push, LOCAL_ORIGIN);
+};
+let auditOn = false;
+export const getAudit = (): AuditEntry[] => doc ? doc.getArray<AuditEntry>('audit').toArray() : [];
+export const onAuditChange = (fn: () => void): (() => void) => {
+  if (!doc) return () => {};
+  const a = doc.getArray('audit'); const h = () => fn();
+  a.observe(h); return () => a.unobserve(h);
+};
+/** تقليم السجل (يقوم به جهاز واحد: المركز أو جهاز بلا مزامنة) */
+export const pruneAudit = () => {
+  if (!doc) return;
+  const a = doc.getArray('audit');
+  if (a.length > AUDIT_MAX) doc.transact(() => a.delete(0, a.length - AUDIT_MAX), LOCAL_ORIGIN);
 };
 
 /** لقطة كاملة للبيانات الحالية (بصيغة ملف التصدير — قابلة للاستيراد) */

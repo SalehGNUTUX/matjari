@@ -6,7 +6,7 @@ import { checkAndUpdateLastSeen } from './src/anti-tamper';
 import { ReprintModal } from './components/ReprintModal';
 import { Product, Sale, Customer, AppSettings, Language, Supplier, User, CartItem, Debt, ZakatRecord, EmployeeSession, ZakatMadhab, SupplierInvoice, SupplierDebt, CustomInvoice } from './types';
 import { translations } from './i18n';
-import { storeGet, storeSet, storeFlush, clearStore, onRemoteChange, COLLECTIONS, StoreKey } from './src/store/yjs-store';
+import { storeGet, storeSet, storeFlush, clearStore, onRemoteChange, COLLECTIONS, StoreKey, audit } from './src/store/yjs-store';
 
 
 // ─── Storage helpers ────────────────────────────────────────────
@@ -251,6 +251,7 @@ const App: React.FC = () => {
   // ===== Auth =====
   const handleLogout = () => {
     if (currentUser) endEmployeeSession(currentUser.id);
+    if (currentUser) audit({ col: 'logout', user: currentUser.name || currentUser.username });
     localStorage.removeItem('currentUser');
     setCurrentUser(null);
     setActiveTab('pos');
@@ -271,6 +272,7 @@ const App: React.FC = () => {
     setSettings(prev => ({ ...prev, language: selectedLanguage, interfaceLanguage: selectedLanguage }));
     saveToStorage({ currentUser: updatedUser });
     startEmployeeSession(updatedUser);
+    audit({ col: 'login', user: updatedUser.name || updatedUser.username });
   };
 
   // ===== Sale completion =====

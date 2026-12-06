@@ -6,6 +6,7 @@ import { openExternalLink } from '../src/capacitor-bridge';
 import { StorageSection } from './StorageSection';
 import { SyncSection } from './SyncSection';
 import { BackupSection } from './BackupSection';
+import { AuditSection } from './AuditSection';
 import { snapshotStore } from '../src/store/yjs-store';
 
 interface SettingsProps {
@@ -1092,6 +1093,7 @@ export const Settings: React.FC<SettingsProps> = ({
     </section>
 
     <SyncSection t={t} storeName={settings.storeName} />
+    <AuditSection t={t} />
     <BackupSection t={t} />
     <StorageSection t={t} />
 
