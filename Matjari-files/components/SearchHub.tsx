@@ -184,6 +184,10 @@ export const SearchHub: React.FC<SearchHubProps> = ({
             className="flex items-center gap-1.5 bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 px-3 py-1.5 rounded-xl text-xs font-bold hover:bg-primary hover:text-white transition-all">
             <Printer size={12} /> {t.print_receipt || 'طباعة'}
           </button>
+          <button onClick={() => { if ((window as any).__matjariSendToEditor) (window as any).__matjariSendToEditor(sale.id); }}
+            className="flex items-center gap-1.5 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300 px-3 py-1.5 rounded-xl text-xs font-bold hover:bg-blue-500 hover:text-white transition-all">
+            <FileText size={12} /> {t.send_to_invoice_editor || 'إرسال إلى محرر الفواتير'}
+          </button>
           {sale.status !== 'returned' && setSales && setProducts && (
             <button onClick={() => openReturnModal(sale)}
               className="flex items-center gap-1.5 bg-orange-50 text-orange-600 px-3 py-1.5 rounded-xl text-xs font-bold hover:bg-orange-100 transition-all">

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ChevronDown, ChevronUp, LogOut, ShoppingBag, Lock, UserPlus, Trash2, ShieldAlert, Download, Github, Sun, Moon, Star, Users, RefreshCcw, X, UserCog, Edit2, RotateCcw, Settings2, Percent, Key, Globe, Shield, Gift, CreditCard, Languages } from 'lucide-react';
+import { ChevronDown, ChevronUp, LogOut, ShoppingBag, Lock, UserPlus, Trash2, ShieldAlert, Download, Github, Sun, Moon, Star, Users, RefreshCcw, X, UserCog, Edit2, RotateCcw, Settings2, Percent, Key, Globe, Shield, Gift, CreditCard, Languages, FileText } from 'lucide-react';
 import { AppSettings, User as AuthUser, ReceiptSize, Language } from '../types';
 import { openExternalLink } from '../src/capacitor-bridge';
 
@@ -17,11 +17,15 @@ interface SettingsProps {
   customers: any[];
   suppliers: any[];
   debts?: any[];
+  zakatRecords?: any[];
+  employeeSessions?: any[];
+  supplierInvoices?: any[];
+  supplierDebts?: any[];
   t: any;
 }
 
 export const Settings: React.FC<SettingsProps> = ({
-  settings, setSettings, users, setUsers, currentUser, onUpdateCurrentUser, onLogout, onResetSystem, products, sales, customers, suppliers, debts = [], t = {}
+  settings, setSettings, users, setUsers, currentUser, onUpdateCurrentUser, onLogout, onResetSystem, products, sales, customers, suppliers, debts = [], zakatRecords = [], employeeSessions = [], supplierInvoices = [], supplierDebts = [], t = {}
 }) => {
   const [resetStep, setResetStep] = useState<'none' | 'auth' | 'warning'>('none');
   const [inputPass, setInputPass] = useState('');
@@ -123,12 +127,15 @@ export const Settings: React.FC<SettingsProps> = ({
         setResetStep('warning');
       } else if (securityPending === 'allowEmployeeCartPriceEdit') {
         setSettings(s => ({ ...s, allowEmployeeCartPriceEdit: !(s as any).allowEmployeeCartPriceEdit }));
-      } else if (securityPending && securityPending in settings.security) {
+      } else if (securityPending) {
+        // المفاتيح الاختيارية (مثل confirmDeleteSupplierInvoice) قد لا تكون موجودة بعد
+        // لذا نتجنّب 'in' operator ونعتمد على القيمة الحالية (undefined => false => يصبح true)
+        const currentVal = (settings.security as any)[securityPending];
         setSettings({
           ...settings,
           security: {
             ...settings.security,
-            [securityPending]: !settings.security[securityPending as keyof AppSettings['security']]
+            [securityPending]: !currentVal
           }
         });
       }
@@ -321,7 +328,7 @@ export const Settings: React.FC<SettingsProps> = ({
   };
 
   const handleExportData = async () => {
-    const data = { products, customers, suppliers, sales, settings, users, debts };
+    const data = { timestamp: new Date().toISOString(), products, customers, suppliers, sales, settings, users, debts, zakatRecords, employeeSessions, supplierInvoices, supplierDebts };
     const jsonStr = JSON.stringify(data, null, 2);
     const dateStr = new Date().toISOString().slice(0, 10);
     const filename = `matjari-backup-${dateStr}.json`;
@@ -389,7 +396,7 @@ export const Settings: React.FC<SettingsProps> = ({
       <Settings2 size={32} className="text-primary" />
       {t.settings || 'الإعدادات'}
       </h1>
-      <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.5</p>
+      <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.6</p>
       </div>
       </div>
 
@@ -486,7 +493,7 @@ export const Settings: React.FC<SettingsProps> = ({
     <Settings2 size={32} className="text-primary" />
     {t.settings || 'الإعدادات'}
     </h1>
-    <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.5</p>
+    <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.6</p>
     </div>
     </div>
 
@@ -722,6 +729,112 @@ export const Settings: React.FC<SettingsProps> = ({
     </div>
     </section>
 
+    {/* ===== تخصيص محرّر الفواتير ===== */}
+    <section className="bg-white dark:bg-[#1e293b] p-4 sm:p-8 rounded-2xl sm:rounded-[2.5rem] border border-gray-100 dark:border-white/5 shadow-sm">
+    <h2 className="text-lg font-black text-gray-800 dark:text-white flex items-center gap-3 justify-end mb-6">
+      {t.invoice_customization || 'تخصيص محرّر الفواتير'} <FileText size={20} className="text-primary" />
+    </h2>
+
+    {/* 4 ألوان منفصلة */}
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+      {[
+        { key: 'arc' as const,    label: t.arc_color || 'القوس',           def: '#f59e0b' },
+        { key: 'title' as const,  label: t.title_color || 'عنوان الفاتورة', def: '#0284c7' },
+        { key: 'table' as const,  label: t.table_color || 'رأس الجدول',     def: '#0284c7' },
+        { key: 'footer' as const, label: t.footer_color || 'الذيل',         def: '#0284c7' },
+      ].map(item => {
+        const val = (settings.invoiceColors?.[item.key]) || item.def;
+        return (
+          <div key={item.key} className="bg-gray-50 dark:bg-[#111827] p-3 rounded-2xl border border-gray-100 dark:border-white/5">
+            <label className="text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase block mb-2 text-center">{item.label}</label>
+            <div className="flex items-center gap-2">
+              <div className="relative w-14 h-14 rounded-xl overflow-hidden border-2 border-gray-200 dark:border-gray-600 shadow-inner flex-shrink-0" style={{ background: val }}>
+                <input type="color" value={val}
+                  onChange={e => setSettings(prev => ({ ...prev, invoiceColors: { ...prev.invoiceColors, [item.key]: e.target.value } }))}
+                  className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"/>
+              </div>
+              <input type="text" value={val.toUpperCase()}
+                onChange={e => setSettings(prev => ({ ...prev, invoiceColors: { ...prev.invoiceColors, [item.key]: e.target.value } }))}
+                className="flex-1 min-w-0 px-2 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-xs dark:text-white text-center font-mono uppercase"/>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+
+    {/* حجم الورقة + مكان القوس */}
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+      <div className="bg-gray-50 dark:bg-[#111827] p-3 rounded-2xl border border-gray-100 dark:border-white/5">
+        <label className="text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase block mb-2 text-center">{t.invoice_paper_size || 'حجم ورقة الفاتورة'}</label>
+        <select
+          value={settings.invoicePaperSize || 'A4'}
+          onChange={e => setSettings(prev => ({ ...prev, invoicePaperSize: e.target.value as 'A4' | 'A5' }))}
+          className="w-full px-3 py-3 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-base font-black dark:text-white text-center cursor-pointer">
+          <option value="A4">A4 (210×297mm)</option>
+          <option value="A5">A5 (148×210mm)</option>
+        </select>
+      </div>
+      <div className="bg-gray-50 dark:bg-[#111827] p-3 rounded-2xl border border-gray-100 dark:border-white/5">
+        <label className="text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase block mb-2 text-center">{t.arc_position || 'موضع القوس (والشعار)'}</label>
+        <div className="grid grid-cols-2 gap-2">
+          {(['right','left'] as const).map(pos => {
+            const active = (settings.invoiceArcPosition || 'left') === pos;
+            return (
+              <button key={pos}
+                onClick={() => setSettings(prev => ({ ...prev, invoiceArcPosition: pos }))}
+                className={`py-3 rounded-xl text-sm font-bold transition-all ${active ? 'bg-primary text-white shadow' : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-600'}`}>
+                {pos === 'right' ? (t.right || 'يمين ↑') : (t.left || 'يسار ↑')}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+
+    {/* معاينة شريطية فورية */}
+    <div className="bg-gray-50 dark:bg-[#111827] p-3 rounded-2xl border border-gray-100 dark:border-white/5 mb-4">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-xs font-bold text-gray-500 dark:text-gray-400">{t.color_preview || 'معاينة الألوان'}</span>
+        <button
+          onClick={() => setSettings(prev => ({ ...prev, invoiceColors: { arc: '#f59e0b', title: '#0284c7', table: '#0284c7', footer: '#0284c7' }, invoiceArcPosition: 'left' }))}
+          className="text-[10px] text-gray-500 hover:text-primary font-bold underline">{t.reset_colors || 'استعادة الافتراضي'}</button>
+      </div>
+      <div className="bg-white dark:bg-gray-700 rounded-lg overflow-hidden border border-gray-200 dark:border-gray-600 relative">
+        {/* قوس صغير + عنوان */}
+        <div className="relative h-14 px-3 flex items-center justify-between">
+          <div className="absolute top-0 h-10 w-12"
+            style={{
+              [(settings.invoiceArcPosition || 'left') === 'left' ? 'left' : 'right']: 0,
+              background: settings.invoiceColors?.arc || '#f59e0b',
+              borderRadius: (settings.invoiceArcPosition || 'left') === 'left' ? '0 0 100% 0' : '0 0 0 100%',
+            }}/>
+          <span className="text-[10px] text-gray-400 relative z-10" style={{ marginInlineStart: '3rem' }}>شعار + متجر</span>
+          <span className="text-sm font-black relative z-10" style={{ color: settings.invoiceColors?.title || '#0284c7' }}>فاتورة مبيعات</span>
+        </div>
+        {/* رأس الجدول */}
+        <div className="h-5 flex items-center justify-end px-3 text-white text-[9px] font-bold" style={{ background: settings.invoiceColors?.table || '#0284c7' }}>رأس الجدول</div>
+        <div className="h-8 flex items-center justify-center text-gray-400 text-[10px]">منطقة الجدول والبيانات</div>
+        {/* الذيل الرفيع */}
+        <div className="h-6 border-t border-gray-200 dark:border-gray-600 flex items-center justify-between px-3 text-[9px]">
+          <span className="text-gray-400">QR • تحقق</span>
+          <span className="font-bold" style={{ color: settings.invoiceColors?.footer || '#0284c7' }}>♥ شكراً</span>
+          <span className="font-bold text-gray-600 dark:text-gray-300">المتجر</span>
+        </div>
+      </div>
+    </div>
+
+    {/* الشروط الافتراضية */}
+    <div className="bg-gray-50 dark:bg-[#111827] p-3 rounded-2xl border border-gray-100 dark:border-white/5">
+      <label className="text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase block mb-2">{t.default_invoice_terms || 'الشروط والأحكام الافتراضية (تظهر في كل فاتورة جديدة)'}</label>
+      <textarea
+        value={settings.invoiceTerms || ''}
+        onChange={e => setSettings(prev => ({ ...prev, invoiceTerms: e.target.value }))}
+        rows={3}
+        placeholder={t.invoice_terms_placeholder || 'مثال: لا يتم إرجاع البضاعة بعد 7 أيام...'}
+        className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm dark:text-white"/>
+    </div>
+    </section>
+
     {/* ===== أنواع البيع المتاحة ===== */}
     <section className="bg-white dark:bg-[#1e293b] p-4 sm:p-8 rounded-2xl sm:rounded-[2.5rem] border border-gray-100 dark:border-white/5 shadow-sm">
     <h2 className="text-lg font-black text-gray-800 dark:text-white flex items-center gap-3 justify-end mb-6">
@@ -947,6 +1060,10 @@ export const Settings: React.FC<SettingsProps> = ({
       { label: t.delete_suppliers || 'حذف الموردين', key: 'confirmDeleteSuppliers' as keyof AppSettings['security'], icon: <Lock size={20} /> },
       { label: t.delete_customers || 'حذف الزبائن', key: 'confirmDeleteCustomers' as keyof AppSettings['security'], icon: <Lock size={20} /> },
       { label: t.delete_products || 'حذف المنتجات', key: 'confirmDeleteInventory' as keyof AppSettings['security'], icon: <Lock size={20} /> },
+      { label: t.delete_supplier_invoice || 'حذف فاتورة شراء', key: 'confirmDeleteSupplierInvoice' as keyof AppSettings['security'], icon: <Lock size={20} /> },
+      { label: t.delete_supplier_debt || 'حذف دين مورّد', key: 'confirmDeleteSupplierDebt' as keyof AppSettings['security'], icon: <Lock size={20} /> },
+      { label: t.record_supplier_payment || 'تسجيل دفعة مورّد', key: 'confirmRecordSupplierPayment' as keyof AppSettings['security'], icon: <Lock size={20} /> },
+      { label: t.delete_custom_invoice || 'حذف فاتورة محرّرة', key: 'confirmDeleteCustomInvoice' as keyof AppSettings['security'], icon: <Lock size={20} /> },
     ].map(item => (
       <button
       key={item.key}

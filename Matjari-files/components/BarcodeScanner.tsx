@@ -1,5 +1,5 @@
 /**
- * BarcodeScanner v2.9.4 — Live continuous scanning
+ * BarcodeScanner v2.9.6 — Live continuous scanning
  *
  * Uses Html5Qrcode.start() which handles Android Capacitor WebView camera
  * permissions correctly — no manual photo button needed.

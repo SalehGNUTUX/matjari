@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Layout, POS, Inventory, Dashboard, Customers, Settings, Suppliers, Login, SearchHub, Debts, Zakat } from './components';
+import { Layout, POS, Inventory, Dashboard, Customers, Settings, Suppliers, Login, SearchHub, Debts, Zakat, InvoiceEditor } from './components';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ReprintModal } from './components/ReprintModal';
-import { Product, Sale, Customer, AppSettings, Language, Supplier, User, CartItem, Debt, ZakatRecord, EmployeeSession, ZakatMadhab } from './types';
+import { Product, Sale, Customer, AppSettings, Language, Supplier, User, CartItem, Debt, ZakatRecord, EmployeeSession, ZakatMadhab, SupplierInvoice, SupplierDebt, CustomInvoice } from './types';
 import { translations } from './i18n';
 
 
@@ -68,6 +68,9 @@ const App: React.FC = () => {
   const [sales, setSales] = useState<Sale[]>(() => loadFromStorage('sales', []));
   const [customers, setCustomers] = useState<Customer[]>(() => loadFromStorage('customers', []));
   const [debts, setDebts] = useState<Debt[]>(() => loadFromStorage('debts', []));
+  const [supplierInvoices, setSupplierInvoices] = useState<SupplierInvoice[]>(() => loadFromStorage('supplierInvoices', []));
+  const [supplierDebts, setSupplierDebts] = useState<SupplierDebt[]>(() => loadFromStorage('supplierDebts', []));
+  const [customInvoices, setCustomInvoices] = useState<CustomInvoice[]>(() => loadFromStorage('customInvoices', []));
   const [zakatRecords, setZakatRecords] = useState<ZakatRecord[]>(() => loadFromStorage('zakatRecords', []));
   const [employeeSessions, setEmployeeSessions] = useState<EmployeeSession[]>(() =>
     loadFromStorage('employeeSessions', [])
@@ -95,6 +98,16 @@ const App: React.FC = () => {
   const [saveError, setSaveError] = useState<string>('');
   const [reprintSale, setReprintSale] = useState<Sale | null>(null);
   const [showExitDialog, setShowExitDialog] = useState(false);
+  const [editorInitialSaleId, setEditorInitialSaleId] = useState<string | null>(null);
+
+  // global hook: send sale to invoice editor
+  useEffect(() => {
+    (window as any).__matjariSendToEditor = (saleId: string) => {
+      setEditorInitialSaleId(saleId);
+      setActiveTab('invoice-editor');
+    };
+    return () => { delete (window as any).__matjariSendToEditor; };
+  }, []);
   const activeTabRef = useRef(activeTab);
   const showExitDialogRef = useRef(showExitDialog);
   useEffect(() => { activeTabRef.current = activeTab; }, [activeTab]);
@@ -148,6 +161,9 @@ const App: React.FC = () => {
   useEffect(() => { saveToStorage({ debts }); }, [debts]);
   useEffect(() => { saveToStorage({ zakatRecords }); }, [zakatRecords]);
   useEffect(() => { saveToStorage({ employeeSessions }); }, [employeeSessions]);
+  useEffect(() => { saveToStorage({ supplierInvoices }); }, [supplierInvoices]);
+  useEffect(() => { saveToStorage({ supplierDebts }); }, [supplierDebts]);
+  useEffect(() => { saveToStorage({ customInvoices }); }, [customInvoices]);
 
   // ===== Zakat reminder =====
   useEffect(() => {
@@ -298,6 +314,11 @@ const App: React.FC = () => {
     if (d.sales) { setSales(d.sales); saveToStorage({ sales: d.sales }); }
     if (d.users) { setUsers(d.users); saveToStorage({ users: d.users }); }
     if (d.debts) { setDebts(d.debts); saveToStorage({ debts: d.debts }); }
+    if (d.zakatRecords) { setZakatRecords(d.zakatRecords); saveToStorage({ zakatRecords: d.zakatRecords }); }
+    if (d.employeeSessions) { setEmployeeSessions(d.employeeSessions); saveToStorage({ employeeSessions: d.employeeSessions }); }
+    if (d.supplierInvoices) { setSupplierInvoices(d.supplierInvoices); saveToStorage({ supplierInvoices: d.supplierInvoices }); }
+    if (d.supplierDebts) { setSupplierDebts(d.supplierDebts); saveToStorage({ supplierDebts: d.supplierDebts }); }
+    if (d.customInvoices) { setCustomInvoices(d.customInvoices); saveToStorage({ customInvoices: d.customInvoices }); }
 
     // ✅ AUTO-REFRESH after import
     setTimeout(() => window.location.reload(), 500);
@@ -312,7 +333,7 @@ const App: React.FC = () => {
     if (!adminUser || adminPassword !== adminUser.password) { alert('❌ كلمة مرور خاطئة'); return false; }
 
     // Backup
-    const blob = new Blob([JSON.stringify({ timestamp: new Date().toISOString(), products, sales, customers, suppliers, users, settings }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ timestamp: new Date().toISOString(), products, sales, customers, suppliers, users, settings, debts, zakatRecords, employeeSessions, supplierInvoices, supplierDebts, customInvoices }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = `matjari-backup-${Date.now()}.json`;
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
@@ -523,7 +544,9 @@ const App: React.FC = () => {
       )}
       {activeTab === 'suppliers' && (
         <Suppliers suppliers={suppliers} setSuppliers={setSuppliers} settings={settings} currentUser={currentUser} t={t}
-          onNavigateToInventory={() => handleNavigateToTab('inventory')} products={products} />
+          onNavigateToInventory={() => handleNavigateToTab('inventory')} products={products}
+          supplierInvoices={supplierInvoices} setSupplierInvoices={setSupplierInvoices}
+          supplierDebts={supplierDebts} setSupplierDebts={setSupplierDebts} />
       )}
       {activeTab === 'dashboard' && (
         <Dashboard
@@ -533,6 +556,7 @@ const App: React.FC = () => {
           getTopCustomers={getTopCustomers} getTopProducts={getTopProducts}
           getCustomerProducts={getCustomerProducts}
           employeeSessions={employeeSessions} debts={debts}
+          zakatRecords={zakatRecords} supplierInvoices={supplierInvoices} supplierDebts={supplierDebts}
         />
       )}
       {activeTab === 'customers' && (
@@ -540,6 +564,16 @@ const App: React.FC = () => {
       )}
       {activeTab === 'debts' && (
         <Debts debts={debts} setDebts={setDebts} customers={customers} settings={settings} currentUser={currentUser} t={t} />
+      )}
+      {activeTab === 'invoice-editor' && (
+        <InvoiceEditor
+          customInvoices={customInvoices} setCustomInvoices={setCustomInvoices}
+          customers={customers} products={products} sales={sales}
+          supplierInvoices={supplierInvoices} debts={debts}
+          settings={settings} currentUser={currentUser} t={t}
+          initialSaleId={editorInitialSaleId}
+          onConsumeInitialSaleId={() => setEditorInitialSaleId(null)}
+        />
       )}
       {activeTab === 'zakat' && (
         <Zakat
@@ -561,6 +595,8 @@ const App: React.FC = () => {
           currentUser={currentUser} onUpdateCurrentUser={setCurrentUser}
           onLogout={handleLogout} onResetSystem={handleResetSystem}
           products={products} sales={sales} customers={customers} suppliers={suppliers} debts={debts} t={t}
+          zakatRecords={zakatRecords} employeeSessions={employeeSessions}
+          supplierInvoices={supplierInvoices} supplierDebts={supplierDebts}
         />
       )}
     </Layout>

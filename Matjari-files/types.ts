@@ -19,7 +19,101 @@ export interface Supplier {
   id: string;
   name: string;
   phone: string;
-  productType: string;
+  productType?: string;
+  email?: string;
+  address?: string;
+  category?: string;
+  notes?: string;
+  createdAt?: string;
+}
+
+export interface SupplierInvoiceItem {
+  productId?: string;
+  productName: string;
+  quantity: number;
+  unitCost: number;
+  total: number;
+}
+
+export interface SupplierInvoice {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  invoiceNumber?: string;
+  date: number;
+  items: SupplierInvoiceItem[];
+  subtotal: number;
+  discount?: number;     // قيمة الخصم
+  taxRate?: number;      // نسبة الضريبة %
+  tax: number;           // قيمة الضريبة المحسوبة
+  total: number;
+  paymentMethod: 'cash' | 'card' | 'debt';
+  amountPaid: number;
+  paperInvoiceImage?: string;
+  notes?: string;
+  createdBy: string;
+  createdAt: number;
+}
+
+export interface SupplierDebtPayment {
+  id: string;
+  amount: number;
+  paidAt: number;
+  paidBy: string;
+  notes?: string;
+}
+
+export interface CustomInvoiceItem {
+  productId?: string;
+  productName: string;
+  details?: string;
+  quantity: number;
+  unitPrice: number;
+  discount: number;
+  taxRate: number;
+  total: number;
+}
+
+export interface CustomInvoice {
+  id: string;
+  invoiceNumber: string;
+  date: number;
+  paymentMethod: 'cash' | 'card' | 'debt' | 'transfer';
+  customer: {
+    id?: string;
+    name: string;
+    phone?: string;
+    email?: string;
+    address?: string;
+    taxId?: string;
+  };
+  items: CustomInvoiceItem[];
+  subtotal: number;
+  totalDiscount: number;
+  totalTax: number;
+  total: number;
+  notes?: string;
+  terms?: string;
+  sourceType?: 'sale' | 'supplierInvoice' | 'debt' | 'manual';
+  sourceId?: string;
+  createdBy: string;
+  createdAt: number;
+}
+
+export interface SupplierDebt {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  invoiceId?: string;
+  amount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  dueDate?: number;
+  status: 'pending' | 'partial' | 'paid';
+  payments: SupplierDebtPayment[];
+  createdAt: number;
+  createdBy: string;
+  notes?: string;
 }
 
 export interface Product {
@@ -187,6 +281,10 @@ export interface AppSettings {
     adminPasswordRequiredForReset: boolean;
     autoBackupBeforeReset: boolean;
     maxBackupFiles: number;
+    confirmDeleteSupplierInvoice?: boolean;
+    confirmDeleteSupplierDebt?: boolean;
+    confirmRecordSupplierPayment?: boolean;
+    confirmDeleteCustomInvoice?: boolean;
   };
   autoDetectLanguage: boolean;
   interfaceLanguage: Language;
@@ -202,4 +300,17 @@ export interface AppSettings {
   };
   allowCartPriceEdit?: boolean;          // تعديل سعر المنتج في السلة (للمدير فقط)
   allowEmployeeCartPriceEdit?: boolean;  // منح الموظف صلاحية تعديل سعر السلة
+  // تخصيص محرّر الفواتير
+  invoiceColors?: {
+    arc?: string;       // لون القوس
+    title?: string;     // لون عنوان "فاتورة مبيعات"
+    table?: string;     // لون رأس الجدول والإجمالي
+    footer?: string;    // لون نصوص الذيل
+    header?: string;    // (قديم — للتوافق)
+    primary?: string;   // (قديم — للتوافق)
+    accent?: string;    // (قديم — للتوافق)
+  };
+  invoicePaperSize?: 'A4' | 'A5';
+  invoiceArcPosition?: 'left' | 'right';   // مكان القوس (وبداخله الشعار)
+  invoiceTerms?: string;  // شروط افتراضية تظهر في كل فاتورة
 }

@@ -9,6 +9,7 @@ export { Login } from './Login';
 export { SearchHub } from './SearchHub';
 export { Debts } from './Debts';
 export { Zakat } from './Zakat';
+export { InvoiceEditor } from './InvoiceEditor';
 export { Calculator } from './Calculator';
 export { BarcodeScanner } from './BarcodeScanner';
 export { ReprintModal } from './ReprintModal';

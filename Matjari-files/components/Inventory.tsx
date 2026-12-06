@@ -3,12 +3,13 @@ import {
   Package, Plus, Trash2, Edit2, Lock, ImageIcon,
   Loader2, Globe, X, Sparkles, AlertTriangle,
   Eye, Terminal, CheckSquare, Square, Search, CheckCircle2, AlertCircle,
-  RefreshCcw, Camera, Truck, ChevronDown
+  RefreshCcw, Camera, Truck, ChevronDown, Tag
 } from 'lucide-react';
 import { BarcodeScanner } from './BarcodeScanner';
 import { QRCodeSVG } from 'qrcode.react';
 import { Html5QrcodeScanner } from 'html5-qrcode';
 import { Product, Supplier, AppSettings, User } from '../types';
+import { printOrShare } from '../src/capacitor-bridge';
 
 interface InventoryProps {
   products: Product[];
@@ -70,6 +71,75 @@ export const Inventory: React.FC<InventoryProps> = ({
 
   const [fetchStatus, setFetchStatus] = useState<'idle' | 'searching' | 'success' | 'notfound' | 'error'>('idle');
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
+  const [labelProduct, setLabelProduct] = useState<Product | null>(null);
+  const [isPrintingLabel, setIsPrintingLabel] = useState(false);
+
+  // ─── طباعة ملصق المنتج (QR + اسم + سعر) ──────────────────────
+  const generateLabelHTML = (p: Product, qrDataUrl: string): string => {
+    const code = p.barcode || p.localBarcode || '';
+    const storeName = settings.storeName || 'متجري';
+    const esc = (s: string) => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+    return `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>ملصق ${esc(p.name)}</title>
+<style>
+  @page { size: 50mm 30mm; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 0; font-family: 'Tahoma','Arial',sans-serif; background:#fff; }
+  .label { width:50mm; height:30mm; padding:1.5mm; display:grid; grid-template-columns:18mm 1fr; gap:1mm; page-break-after:always; }
+  .qr-col { display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  .qr-col img { width:17mm; height:17mm; display:block; }
+  .code-txt { font-size:5pt; text-align:center; word-break:break-all; margin-top:0.5mm; color:#555; font-family:monospace; }
+  .info-col { display:flex; flex-direction:column; justify-content:space-between; min-width:0; }
+  .store { font-size:6pt; color:#666; text-align:center; font-weight:700; }
+  .name { font-size:9pt; font-weight:900; text-align:center; line-height:1.1; margin:0.5mm 0; word-break:break-word; overflow:hidden; }
+  .price { font-size:13pt; font-weight:900; text-align:center; color:#1d4ed8; line-height:1; }
+  .currency { font-size:7pt; color:#666; }
+  @media screen { body { background:#eee; padding:10mm; } .label { background:#fff; box-shadow:0 2px 8px rgba(0,0,0,0.1); margin-bottom:5mm; } }
+</style></head>
+<body>
+  <div class="label">
+    <div class="qr-col">
+      ${qrDataUrl ? `<img src="${qrDataUrl}" alt="QR"/>` : `<div style="width:17mm;height:17mm;background:#eee;display:flex;align-items:center;justify-content:center;font-size:6pt">${esc(code)}</div>`}
+      <div class="code-txt">${esc(code)}</div>
+    </div>
+    <div class="info-col">
+      <div class="store">${esc(storeName)}</div>
+      <div class="name">${esc(p.name)}</div>
+      <div class="price">${p.price.toFixed(2)} <span class="currency">${esc(settings.currency)}</span></div>
+    </div>
+  </div>
+  <script>setTimeout(()=>{try{window.print()}catch(e){}},300)</script>
+</body></html>`;
+  };
+
+  const printLabel = async (p: Product) => {
+    const code = p.barcode || p.localBarcode;
+    if (!code) {
+      alert(t.no_label_code || 'لا يوجد باركود أو رمز QR محلي لهذا المنتج');
+      return;
+    }
+    if (isPrintingLabel) return;
+    setIsPrintingLabel(true);
+    setLabelProduct(p);
+    // انتظار رسم QR في DOM
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    let qrDataUrl = '';
+    try {
+      const svgEl = document.querySelector('#label-qr-svg') as SVGElement | null;
+      if (svgEl) {
+        const serialized = new XMLSerializer().serializeToString(svgEl);
+        const b64 = btoa(unescape(encodeURIComponent(serialized)));
+        qrDataUrl = `data:image/svg+xml;base64,${b64}`;
+      }
+    } catch {}
+    const html = generateLabelHTML(p, qrDataUrl);
+    try {
+      await printOrShare(html, `label_${p.id}`, undefined);
+    } catch (e: any) {
+      alert((t.print_label_error || 'فشل طباعة الملصق') + ': ' + (e?.message || ''));
+    }
+    setLabelProduct(null);
+    setIsPrintingLabel(false);
+  };
 
   const [providers] = useState<DataProvider[]>([
     { id: 'goupc', name: 'Go-UPC (عام/عربي)', url: 'https://go-upc.com/search?q={code}' },
@@ -1067,10 +1137,17 @@ export const Inventory: React.FC<InventoryProps> = ({
       </td>
       <td className="p-5 text-center">
       <div className="flex justify-center gap-2">
-      <button onClick={() => {setEditingProduct(p); setFormData(p); setIsModalOpen(true);}} className="p-3 text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-xl">
+      <button onClick={() => {setEditingProduct(p); setFormData(p); setIsModalOpen(true);}} className="p-3 text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-xl" title={t.edit || 'تعديل'}>
       <Edit2 size={18}/>
       </button>
-      <button onClick={() => initiateDelete([p.id])} className="p-3 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-xl">
+      {(p.barcode || p.localBarcode) && (
+      <button onClick={() => printLabel(p)} disabled={isPrintingLabel}
+      className="p-3 text-purple-500 hover:bg-purple-50 dark:hover:bg-purple-900/20 rounded-xl disabled:opacity-40"
+      title={t.print_label || 'طباعة ملصق'}>
+      {isPrintingLabel && labelProduct?.id === p.id ? <Loader2 size={18} className="animate-spin"/> : <Tag size={18}/>}
+      </button>
+      )}
+      <button onClick={() => initiateDelete([p.id])} className="p-3 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-xl" title={t.delete || 'حذف'}>
       <Trash2 size={18}/>
       </button>
       </div>
@@ -1081,6 +1158,13 @@ export const Inventory: React.FC<InventoryProps> = ({
     </table>
     </div>
     </div>
+
+    {/* QR مخفي لالتقاطه عند طباعة الملصق */}
+    {labelProduct && (
+      <div style={{ position: 'absolute', left: -9999, top: -9999, opacity: 0, pointerEvents: 'none' }} aria-hidden="true">
+        <QRCodeSVG id="label-qr-svg" value={labelProduct.barcode || labelProduct.localBarcode || ''} size={200} level="H" includeMargin />
+      </div>
+    )}
     </div>
   );
 };

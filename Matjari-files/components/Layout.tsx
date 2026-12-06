@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   ShoppingBag, Package, LayoutDashboard, Users, Settings as SettingsIcon,
-  Truck, Search, Github, Heart, CreditCard, Star, Menu, X, LogOut
+  Truck, Search, Github, Heart, CreditCard, Star, Menu, X, LogOut, FileText
 } from 'lucide-react';
 import { AppSettings, User, Language } from '../types';
 import { openExternalLink } from '../src/capacitor-bridge';
@@ -27,6 +27,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
     { id: 'dashboard', icon: <LayoutDashboard size={20} />, label: t.dashboard || 'لوحة التحكم', visible: true },
     { id: 'inventory', icon: <Package size={20} />,        label: t.inventory || 'المخزون',  visible: isAdmin },
     { id: 'suppliers', icon: <Truck size={20} />,          label: t.suppliers || 'الموردون', visible: isAdmin },
+    { id: 'invoice-editor', icon: <FileText size={20} />,  label: t.invoice_editor || 'محرر الفواتير', visible: isAdmin },
     { id: 'debts',     icon: <CreditCard size={20} />,     label: t.debts || 'الديون',       visible: true },
     { id: 'zakat',     icon: <Star size={20} />,           label: t.zakat || 'الزكاة',       visible: true },
     { id: 'customers', icon: <Users size={20} />,          label: t.customers || 'الزبائن',  visible: true },
@@ -83,7 +84,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
             <span className="text-[9px] font-bold">SalehGNUTUX</span>
             <Github size={10} />
           </a>
-          <p className="text-[9px] text-gray-400 text-center font-bold">v2.9.5-beta</p>
+          <p className="text-[9px] text-gray-400 text-center font-bold">v2.9.6-beta</p>
         </div>
       </aside>
 
@@ -176,7 +177,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
                 <span>SalehGNUTUX</span>
                 <Github size={10} />
               </a>
-              <p className="text-[9px] text-gray-400 font-bold mt-1">متجري v2.9.5-beta</p>
+              <p className="text-[9px] text-gray-400 font-bold mt-1">متجري v2.9.6-beta</p>
             </div>
           </div>
         </div>

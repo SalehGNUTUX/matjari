@@ -1,6 +1,6 @@
 {
   "name": "matjari-pos",
-  "version": "2.9.5",
+  "version": "2.9.6",
   "description": "نظام إدارة المبيعات الذكي - Smart POS for Small Business",
   "main": "main.js",
   "author": {

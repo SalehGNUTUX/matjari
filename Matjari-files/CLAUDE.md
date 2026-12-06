@@ -93,27 +93,73 @@ The QR code (`QRCodeSVG`, id `receipt-qr-svg`) is always centered at the bottom.
 ### Electron-specific
 `main.js` handles IPC for print (writes HTML to temp file, opens with `xdg-open`/system browser) and file save dialogs. The preload script (`preload.js`) exposes `window.electronAPI`. Linux builds use SwiftShader to avoid GPU issues in AppImage.
 
+## v2.9.6 Additions
+
+### Supplier Invoices & Debts (`components/Suppliers.tsx`)
+3-tab layout (suppliers / purchase invoices / debts). Invoice form has dynamic items, paper invoice photo (compressed to 1200×1200 JPEG 0.7), tax as **percentage** + separate discount, auto-creates `SupplierDebt` on partial/credit payment. Debt payments tracked in `payments[]` array with running totals + progress bar. Stats bar at top (suppliers / invoices / active debts / total debt).
+
+### Custom Invoice Editor (`components/InvoiceEditor.tsx`)
+New admin-only tab. **Independent from POS sales** but can import from any record. Pro design: small decorative arc in corner + logo card + side title + horizontal meta bar + horizontal customer card + 7-col table (large area) + summary card + thin footer with QR centered. Records list with preview/edit/duplicate/print/delete.
+
+**Customization** via `AppSettings.invoiceColors` (`arc/title/table/footer`) + `invoiceArcPosition` (`left/right`) + `invoicePaperSize` (`A4/A5`) + `invoiceTerms` (default terms).
+
+**Import sources**: `sale`, `supplierInvoice`, `debt` (via pickers) + QR scan (camera or HID) — uses `BarcodeScanner` for camera, global window keydown for HID (ignores active inputs).
+
+**Page count**: actual measurement from DOM (`pageContentRef.scrollHeight / pageHeightMm`), updates on every render. NOT an estimate.
+
+**Print improvements**: `thead { display: table-header-group }` repeats table header on every page, `tr { page-break-inside: avoid }`, `print-color-adjust: exact`.
+
+### Product Label Printing (`components/Inventory.tsx`)
+Tag icon button per product (only if `barcode` OR `localBarcode`). Generates 50×30mm thermal label HTML with QR + name + price. Uses `XMLSerializer` to capture hidden `QRCodeSVG` as base64 data URL (same pattern as `POS.captureQRDataUrl`). Goes through `printOrShare` for cross-platform.
+
+### Global window hooks
+- `window.__matjariReprintSale(sale)` — opens reprint modal (existing from earlier)
+- `window.__matjariSendToEditor(saleId)` — switches to `invoice-editor` tab + populates form (v2.9.6)
+- `window.__matjariValidateAdminPass(input)` — used by Settings security toggles and Suppliers/InvoiceEditor protection modals
+
+### Security extension
+`AppSettings.security` extended with optional fields: `confirmDeleteSupplierInvoice`, `confirmDeleteSupplierDebt`, `confirmRecordSupplierPayment`, `confirmDeleteCustomInvoice`. **Critical bug fix**: `confirmSecurityAction` previously used `key in settings.security` check which fails for optional keys not yet defined — now reads value directly via `(settings.security as any)[key]`.
+
+### Undo toast
+5-second toast on delete operations in `InvoiceEditor` (full invoice + single item) and `Suppliers` (existing pattern). Restore button replaces deleted item at original index.
+
 ## Key Files
 
 | File | Purpose |
 |------|---------|
-| `App.tsx` | Root component: all state, persistence, auth, sale completion logic |
-| `types.ts` | All TypeScript interfaces — source of truth for data shapes |
-| `i18n.ts` | All UI strings for AR/EN/FR |
-| `components/POS.tsx` | POS screen: cart, sale types, HID scanner, checkout, receipt generation & preview |
-| `components/Settings.tsx` | All settings including sale type toggles and `allowCartPriceEdit` toggle |
+| `App.tsx` | Root: all state (+supplierInvoices/Debts/customInvoices/editorInitialSaleId), persistence, auth, window hooks, route to invoice-editor |
+| `types.ts` | All interfaces including SupplierInvoice, SupplierDebt, SupplierDebtPayment, CustomInvoice, CustomInvoiceItem |
+| `i18n.ts` | AR/EN/FR (new keys use inline fallbacks; explicit translations optional) |
+| `components/POS.tsx` | POS: cart, sale types, HID scanner, checkout, receipt (4 sizes) |
+| `components/InvoiceEditor.tsx` | **NEW** Custom invoice editor + records (~1230 lines) |
+| `components/Suppliers.tsx` | Rebuilt with tabs + invoices + debts (~825 lines) |
+| `components/Settings.tsx` | All settings + 4 new security toggles + invoice customization section |
+| `components/Inventory.tsx` | Inventory + product label printing |
+| `components/Dashboard.tsx` | Stats + full backup export (now includes ALL state) |
+| `components/SearchHub.tsx` | Search + "send to invoice editor" button |
 | `src/capacitor-bridge.ts` | Platform abstraction (Android/Electron/Web) |
-| `build-apk.sh` | Full Android build script with patch application |
-| `android-patches/` | Post-`cap sync` patches (MainActivity.java) |
+| `build-all.sh` | APK + AppImage build (existing from v2.9.5) |
 
 ## AppSettings Notable Fields
 
 Fields that are not obvious from their name:
 - `enabledSaleTypes` — which of the 4 sale type buttons appear in POS
 - `allowCartPriceEdit` — enables admin inline price editing per cart item
-- `receiptSize` — `'thermal' | 'thermal58' | 'A5' | 'A4'`; drives both print HTML layout and preview modal width
+- `receiptSize` — `'thermal' | 'thermal58' | 'A5' | 'A4'`; for POS receipts (different from invoicePaperSize)
+- `invoicePaperSize` — `'A4' | 'A5'`; for InvoiceEditor only
+- `invoiceColors.{arc,title,table,footer}` — 4 separate colors for invoice editor
+- `invoiceArcPosition` — `'left' | 'right'` for decorative arc and store logo position
+- `invoiceTerms` — default terms shown on every new custom invoice
 - `interfaceLanguage` — drives `isRTL` flag in components (separate from `receiptLanguage`)
 - `loyaltyRate` — points earned per 100 currency units spent
+- `security.confirmDelete{SupplierInvoice,SupplierDebt,CustomInvoice}` + `confirmRecordSupplierPayment` — optional v2.9.6 locks
+
+## Backup format
+
+Full backup (Settings/Dashboard export + reset auto-backup) now includes:
+`products, customers, suppliers, sales, settings, users, debts, zakatRecords, employeeSessions, supplierInvoices, supplierDebts, customInvoices` + `timestamp`.
+
+Older backups missing the new keys still import correctly (each key is `if (d.X)` guarded in `handleDataImport`).
 
 ## Known Pre-existing TypeScript Errors
 

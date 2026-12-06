@@ -6,7 +6,7 @@ import {
   Activity, Calendar, CheckCircle, XCircle
 } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, BarChart, Bar, PieChart, Pie, Cell } from 'recharts';
-import { Sale, Product, AppSettings, User, Customer, Supplier, EmployeeSession, Debt } from '../types';
+import { Sale, Product, AppSettings, User, Customer, Supplier, EmployeeSession, Debt, ZakatRecord, SupplierInvoice, SupplierDebt } from '../types';
 import { Calculator as CalculatorWidget } from './Calculator';
 
 interface DashboardProps {
@@ -25,6 +25,9 @@ interface DashboardProps {
   getCustomerProducts: (id: string) => { product: Product; quantity: number }[];
   employeeSessions?: EmployeeSession[];
   debts?: Debt[];
+  zakatRecords?: ZakatRecord[];
+  supplierInvoices?: SupplierInvoice[];
+  supplierDebts?: SupplierDebt[];
 }
 
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4'];
@@ -32,7 +35,7 @@ const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4'
 export const Dashboard: React.FC<DashboardProps> = ({
   sales, products, customers, suppliers, settings, currentUser, onDataImport, users,
   onNavigateToTab, t = {}, getTopCustomers, getTopProducts, getCustomerProducts,
-  employeeSessions = [], debts = []
+  employeeSessions = [], debts = [], zakatRecords = [], supplierInvoices = [], supplierDebts = []
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showCalc, setShowCalc] = useState(false);
@@ -129,7 +132,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   };
 
   const handleExport = async () => {
-    const data = { timestamp: new Date().toISOString(), sales, products, customers, suppliers, users, settings, debts };
+    const data = { timestamp: new Date().toISOString(), sales, products, customers, suppliers, users, settings, debts, zakatRecords, employeeSessions, supplierInvoices, supplierDebts };
     const jsonStr = JSON.stringify(data, null, 2);
     const dateStr = new Date().toISOString().slice(0, 10);
     const filename = `matjari-backup-${dateStr}.json`;
