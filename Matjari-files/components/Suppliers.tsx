@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { CountdownRing } from './CountdownRing';
 import {
   Search, Plus, Trash2, Edit2, Truck, Phone, Mail, MapPin, X, ChevronDown, ChevronUp,
   RotateCcw, Shield, FileText, Receipt, DollarSign, Calendar, Camera, ImageIcon, AlertCircle, CheckCircle2
@@ -337,7 +338,7 @@ export const Suppliers: React.FC<SuppliersProps> = ({
       {undoDelete && (
         <div className="fixed bottom-24 md:bottom-6 start-4 end-4 md:start-auto md:end-6 md:w-80 z-50 bg-gray-900 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-3">
           <span className="text-sm flex-1 truncate">🗑️ {undoDelete.supplier.name}</span>
-          <span className="text-xs text-gray-400 font-black w-5 text-center">{undoDelete.timeLeft}</span>
+          <CountdownRing seconds={undoDelete.timeLeft} total={10} />
           <button onClick={() => { if(undoDelete.timer) clearInterval(undoDelete.timer); setSuppliers(p=>[undoDelete.supplier,...p]); setUndoDelete(null); }}
             className="text-primary font-black text-sm hover:underline whitespace-nowrap flex items-center gap-1">
             <RotateCcw size={14}/> {t.undo||'تراجع'}

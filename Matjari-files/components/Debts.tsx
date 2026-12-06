@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { CountdownRing } from './CountdownRing';
 import {
   CreditCard, Plus, Search, Check, Clock, AlertTriangle, User,
   Phone, DollarSign, Calendar, ChevronDown, ChevronUp, X, Edit2,
@@ -646,7 +647,7 @@ export const Debts: React.FC<DebtsProps> = ({
     {undoDebt && (
       <div className="fixed bottom-24 md:bottom-6 start-4 end-4 md:start-auto md:end-6 md:w-80 z-50 bg-gray-900 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-3">
         <span className="text-sm flex-1">🗑️ {t.debt_deleted || 'تم حذف الدين'} — <strong>{undoDebt.debt.customerName}</strong></span>
-        <span className="text-xs text-gray-400 font-black w-5 text-center">{undoDebt.timeLeft}</span>
+        <CountdownRing seconds={undoDebt.timeLeft} total={8} />
         <button onClick={() => {
           if (undoDebt.timer) clearInterval(undoDebt.timer);
           setDebts(prev => [undoDebt.debt, ...prev]);
