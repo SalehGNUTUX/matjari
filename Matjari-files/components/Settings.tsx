@@ -4,6 +4,8 @@ import { AppSettings, User as AuthUser, ReceiptSize, Language } from '../types';
 import { openExternalLink } from '../src/capacitor-bridge';
 import { StorageSection } from './StorageSection';
 import { SyncSection } from './SyncSection';
+import { BackupSection } from './BackupSection';
+import { snapshotStore } from '../src/store/yjs-store';
 
 interface SettingsProps {
   settings: AppSettings;
@@ -330,7 +332,8 @@ export const Settings: React.FC<SettingsProps> = ({
   };
 
   const handleExportData = async () => {
-    const data = { timestamp: new Date().toISOString(), products, customers, suppliers, sales, settings, users, debts, zakatRecords, employeeSessions, supplierInvoices, supplierDebts };
+    // v2.9.8: لقطة كاملة من التخزين (كانت تُسقط فواتير المحرّر customInvoices)
+    const data = snapshotStore();
     const jsonStr = JSON.stringify(data, null, 2);
     const dateStr = new Date().toISOString().slice(0, 10);
     const filename = `matjari-backup-${dateStr}.json`;
@@ -1088,6 +1091,7 @@ export const Settings: React.FC<SettingsProps> = ({
     </section>
 
     <SyncSection t={t} storeName={settings.storeName} />
+    <BackupSection t={t} />
     <StorageSection t={t} />
 
     <section className="bg-red-600/5 p-6 sm:p-16 rounded-2xl sm:rounded-[4rem] border-4 border-dashed border-red-600/20 text-center space-y-10 shadow-sm">

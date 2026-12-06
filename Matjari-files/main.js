@@ -84,6 +84,26 @@ ipcMain.handle('sync-hub-status', () => relay
   ? { running: true, port: relay.port, addresses: require('./sync-relay').lanAddresses(), ...relay.stats() }
   : { running: false });
 
+// ─── Auto backups (v2.9.8) — نسخة ملف لكل نسخة تلقائية ─────────
+const backupDir = () => {
+  const d = path.join(app.getPath('userData'), 'backups');
+  if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
+  return d;
+};
+const safeBackupName = (n) => /^[\w.-]+\.json$/.test(n) ? n : null;
+ipcMain.handle('backup-write', (_e, name, json) => {
+  const n = safeBackupName(name); if (!n) return { ok: false };
+  try { fs.writeFileSync(path.join(backupDir(), n), json, 'utf-8'); return { ok: true }; }
+  catch (err) { return { ok: false, error: err.message }; }
+});
+ipcMain.handle('backup-delete', (_e, name) => {
+  const n = safeBackupName(name); if (!n) return { ok: false };
+  try { fs.unlinkSync(path.join(backupDir(), n)); } catch {}
+  return { ok: true };
+});
+ipcMain.handle('backup-dir', () => backupDir());
+ipcMain.handle('backup-open-dir', () => shell.openPath(backupDir()));
+
 // ─── Misc ────────────────────────────────────────────────────────
 ipcMain.handle('get-platform',    () => process.platform);
 ipcMain.handle('get-app-version', () => app.getVersion());

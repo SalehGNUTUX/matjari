@@ -7,6 +7,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   syncHubStart: (opts) => ipcRenderer.invoke('sync-hub-start', opts),
   syncHubStop: () => ipcRenderer.invoke('sync-hub-stop'),
   syncHubStatus: () => ipcRenderer.invoke('sync-hub-status'),
+  backupWrite: (name, json) => ipcRenderer.invoke('backup-write', name, json),
+  backupDelete: (name) => ipcRenderer.invoke('backup-delete', name),
+  backupDir: () => ipcRenderer.invoke('backup-dir'),
+  backupOpenDir: () => ipcRenderer.invoke('backup-open-dir'),
   on: (channel, cb) => {
     const valid = ['print-completed', 'print-failed', 'update-available'];
     if (valid.includes(channel)) ipcRenderer.on(channel, (e, ...a) => cb(e, ...a));

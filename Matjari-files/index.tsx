@@ -5,6 +5,7 @@ import App from './App';
 import { initStore } from './src/store/yjs-store';
 import { startSync } from './src/sync/lan-sync';
 import { JoinScreen } from './components/JoinScreen';
+import { initAutoBackup } from './src/backup/auto-backup';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('Could not find root element');
@@ -19,6 +20,7 @@ initStore().then(info => {
   // انضمام لمجموعة مزامنة: ننتظر بيانات المجموعة قبل عرض التطبيق
   if (info.joinPending) { root.render(<JoinScreen />); return; }
   if (info.mode === 'yjs') startSync();
+  initAutoBackup();
   root.render(
     <React.StrictMode>
       <App />

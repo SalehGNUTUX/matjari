@@ -1,3 +1,4 @@
+import { snapshotStore } from '../src/store/yjs-store';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   TrendingUp, Users, ShoppingBag, DollarSign, AlertTriangle,
@@ -132,7 +133,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   };
 
   const handleExport = async () => {
-    const data = { timestamp: new Date().toISOString(), sales, products, customers, suppliers, users, settings, debts, zakatRecords, employeeSessions, supplierInvoices, supplierDebts };
+    // v2.9.8: لقطة كاملة من التخزين (كانت تُسقط فواتير المحرّر customInvoices)
+    const data = snapshotStore();
     const jsonStr = JSON.stringify(data, null, 2);
     const dateStr = new Date().toISOString().slice(0, 10);
     const filename = `matjari-backup-${dateStr}.json`;

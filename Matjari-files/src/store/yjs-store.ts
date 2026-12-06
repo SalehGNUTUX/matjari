@@ -70,6 +70,10 @@ let info: StoreInfo = { mode: 'legacy', hasBackup: false };
 const refCache = new Map<StoreKey, Map<string, any>>();
 /** مستمعو التغييرات القادمة من خارج هذا الجهاز/الجلسة */
 const remoteListeners = new Set<(key: StoreKey) => void>();
+/** مستمعو أي تغيير في البيانات (محلي أو قادم) — للنسخ الاحتياطي التلقائي */
+const changeListeners = new Set<() => void>();
+const notifyChange = () => changeListeners.forEach(fn => { try { fn(); } catch {} });
+export const onAnyChange = (fn: () => void): (() => void) => { changeListeners.add(fn); return () => { changeListeners.delete(fn); }; };
 
 // ─── localStorage (المصدر القديم + المرآة) ─────────────────────
 const lsRead = (key: string): any => {
@@ -204,7 +208,7 @@ const writeSettings = (obj: any) => {
 /** حفظ قيمة أو أكثر — يكتب في Y.Doc (معاملة واحدة) + مرآة localStorage */
 export const storeSet = (data: Partial<Record<StoreKey, any>>) => {
   Object.entries(data).forEach(([k, v]) => lsWrite(k, v));
-  if (info.mode !== 'yjs' || !doc) return;
+  if (info.mode !== 'yjs' || !doc) { notifyChange(); return; }
   doc.transact(() => {
     Object.entries(data).forEach(([k, v]) => {
       if (k === 'settings') writeSettings(v);
@@ -310,7 +314,8 @@ const resetDoc = async () => {
 
 const attachRemoteObserver = () => {
   doc!.on('afterTransaction', (tr: Y.Transaction) => {
-    if (tr.origin === LOCAL_ORIGIN || tr.origin === persistence) return;
+    if (tr.origin === LOCAL_ORIGIN) { if (tr.changed.size) notifyChange(); return; }
+    if (tr.origin === persistence) return;
     const changed = new Set<StoreKey>();
     tr.changed.forEach((_keys, type) => {
       const name = (['settings', ...COLLECTIONS] as StoreKey[]).find(k => doc!.share.get(k) === type);
@@ -322,6 +327,7 @@ const attachRemoteObserver = () => {
       lsWrite(k, k === 'settings' ? readSettings() : readCollection(k));
       remoteListeners.forEach(fn => fn(k));
     });
+    if (changed.size) notifyChange();
   });
 };
 
@@ -452,6 +458,16 @@ export const cancelJoin = async (): Promise<boolean> => {
     localStorage.removeItem(JOIN_PENDING_KEY);
     return !err;
   } catch { localStorage.removeItem(JOIN_PENDING_KEY); return false; }
+};
+
+/** لقطة كاملة للبيانات الحالية (بصيغة ملف التصدير — قابلة للاستيراد) */
+export const snapshotStore = (): Record<string, any> => {
+  const snap: Record<string, any> = { timestamp: new Date().toISOString() };
+  (['settings', ...COLLECTIONS] as StoreKey[]).forEach(k => {
+    const v = info.mode === 'yjs' && doc ? storeGet<any>(k, undefined as any) : lsRead(k);
+    if (v !== undefined) snap[k] = v;
+  });
+  return snap;
 };
 
 /** مسح كل البيانات (إعادة تعيين النظام) */
