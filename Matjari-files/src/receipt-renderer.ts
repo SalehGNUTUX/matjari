@@ -343,7 +343,7 @@ ${debtBlock}${pointsBlock}
   // ── تحسينات CSS للطباعة على ورق أكبر (Android Print Framework يفرض A4/A5 أحياناً) ──
   // المبدأ: body بدون عرض ثابت — الـ container يتمركز ويبقى بعرض pageW.
   // عند طباعة thermal 80mm على ورق A5 (148mm) يبقى المحتوى منسّقاً بدلاً من تشوّهه.
-  return `<!DOCTYPE html><html dir="${isRTL ? 'rtl' : 'ltr'}" lang="${(lang as any) || 'ar'}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  return `<!DOCTYPE html><html dir="${isRTL ? 'rtl' : 'ltr'}" lang="${(lang as any) || 'ar'}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHTML(sale.id)}</title>
 <style>
 @font-face{font-family:'UbuntuAr';src:url('${receiptFontURL()}') format('opentype')}
 *{margin:0;padding:0;box-sizing:border-box;font-family:'UbuntuAr','Cairo','Segoe UI',sans-serif}
