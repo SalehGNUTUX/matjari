@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { CountdownRing } from './CountdownRing';
 import {
   FileText, Plus, Trash2, Eye, Printer, Save, X, Search, User as UserIcon,
   Package, Calendar, DollarSign, Edit2, Copy, Database, FilePlus, AlertCircle,
@@ -1253,7 +1254,7 @@ export const InvoiceEditor: React.FC<InvoiceEditorProps> = ({
               ? `${t.deleted_invoice || 'حُذفت فاتورة'}: ${undoDelete.data.invoiceNumber}`
               : `${t.deleted_item || 'حُذف بند'}: ${undoDelete.data.item.productName || '(فارغ)'}`}
           </span>
-          <span className="text-xs text-gray-400 font-black w-5 text-center">{undoDelete.timeLeft}</span>
+          <CountdownRing seconds={undoDelete.timeLeft} total={5} />
           <button onClick={restoreLastDelete}
             className="text-primary font-black text-sm hover:underline whitespace-nowrap flex items-center gap-1">
             <RotateCcw size={14}/> {t.undo || 'تراجع'}

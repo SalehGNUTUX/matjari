@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { CountdownRing } from './CountdownRing';
 import { ChevronDown, ChevronUp, LogOut, ShoppingBag, Lock, UserPlus, Trash2, ShieldAlert, Download, Github, Sun, Moon, Star, Users, RefreshCcw, X, UserCog, Edit2, RotateCcw, Settings2, Percent, Key, Globe, Shield, Gift, CreditCard, Languages, FileText } from 'lucide-react';
 import { AppSettings, User as AuthUser, ReceiptSize, Language } from '../types';
 import { openExternalLink } from '../src/capacitor-bridge';
@@ -470,7 +471,7 @@ export const Settings: React.FC<SettingsProps> = ({
       <div className="fixed bottom-10 left-1/2 -translate-x-1/2 bg-red-600 text-white px-8 py-5 rounded-3xl shadow-2xl z-[5000] flex items-center gap-6 animate-in slide-in-from-bottom-10 border border-white/20">
       <p className="font-black">{t.staff_deleted || 'تم حذف الموظف'}: {undoDelete.user.username}</p>
       <button onClick={performUndo} className="bg-white text-red-600 px-5 py-2 rounded-xl font-black flex items-center gap-2 text-xs">
-      <RotateCcw size={18} /> {t.undo || 'تراجع'} ({undoDelete.timeLeft}{t.second_abbr || 'ث'})
+      <RotateCcw size={18} /> {t.undo || 'تراجع'} <CountdownRing seconds={undoDelete.timeLeft} total={10} size={28} color="#dc2626" />
       </button>
       </div>
     )}

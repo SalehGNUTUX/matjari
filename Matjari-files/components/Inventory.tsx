@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { CountdownRing } from './CountdownRing';
 import {
   Package, Plus, Trash2, Edit2, Lock, ImageIcon,
   Loader2, Globe, X, Sparkles, AlertTriangle,
@@ -447,13 +448,7 @@ export const Inventory: React.FC<InventoryProps> = ({
     {undoDelete && (
       <div className="fixed bottom-10 left-1/2 -translate-x-1/2 z-[300] animate-bounce">
       <div className="bg-gray-900 text-white p-4 rounded-3xl shadow-2xl flex items-center gap-6 border border-white/10">
-      <div className="relative w-14 h-14 flex items-center justify-center">
-      <svg className="absolute inset-0 w-full h-full -rotate-90">
-      <circle cx="28" cy="28" r="24" fill="none" stroke="currentColor" strokeWidth="4" className="text-white/10" />
-      <circle cx="28" cy="28" r="24" fill="none" stroke="#3b82f6" strokeWidth="4" strokeDasharray="150.8" style={{ strokeDashoffset: 150.8 - (150.8 * undoDelete.timeLeft) / 10, transition: 'stroke-dashoffset 1s linear' }} />
-      </svg>
-      <span className="text-lg font-black">{undoDelete.timeLeft}</span>
-      </div>
+      <CountdownRing seconds={undoDelete.timeLeft} total={10} size={56} />
       <div>
       <p className="text-sm font-black">{t.operation_success || 'تمت العملية بنجاح'}!</p>
       <button onClick={() => { setProducts(prev => [...prev, ...undoDelete.items]); setUndoDelete(null); }} className="text-primary font-black text-xs hover:underline">
