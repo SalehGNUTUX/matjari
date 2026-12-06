@@ -84,7 +84,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
             <span className="text-[9px] font-bold">SalehGNUTUX</span>
             <Github size={10} />
           </a>
-          <p className="text-[9px] text-gray-400 text-center font-bold">v2.9.7-beta</p>
+          <p className="text-[9px] text-gray-400 text-center font-bold">v2.9.8-beta</p>
         </div>
       </aside>
 
@@ -177,7 +177,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
                 <span>SalehGNUTUX</span>
                 <Github size={10} />
               </a>
-              <p className="text-[9px] text-gray-400 font-bold mt-1">متجري v2.9.7-beta</p>
+              <p className="text-[9px] text-gray-400 font-bold mt-1">متجري v2.9.8-beta</p>
             </div>
           </div>
         </div>

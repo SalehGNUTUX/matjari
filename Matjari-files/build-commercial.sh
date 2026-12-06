@@ -8,7 +8,7 @@ set -euo pipefail
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; BLUE='\033[0;34m'; NC='\033[0m'
 
-VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "2.9.7")
+VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "2.9.8")
 TARGET="${1:-all}"
 
 echo -e "\n${BLUE}════════════════════════════════════════════${NC}"

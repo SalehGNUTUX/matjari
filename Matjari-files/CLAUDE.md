@@ -41,7 +41,7 @@ npm run electron:dev
 ## Architecture
 
 ### Data Flow
-All state lives in `App.tsx` and is persisted to `localStorage`. There is **no backend or database** — everything is client-side only. State is loaded on startup via `loadFromStorage()` and auto-saved via `useEffect` hooks watching each state slice.
+All state lives in `App.tsx`. There is **no backend** — everything is client-side. From v2.9.8 store data is persisted in a **Y.js document in IndexedDB** (`src/store/yjs-store.ts`), mirrored to `localStorage`; see "v2.9.8 Additions". State is loaded on startup via `loadFromStorage()` (→ `storeGet`) and auto-saved via `useEffect` hooks (→ `saveToStorage` → `storeSet`). Device-only keys (`currentUser`, `selectedItem`, license/tamper keys) stay in plain `localStorage`.
 
 Key state slices: `products`, `sales`, `customers`, `suppliers`, `debts`, `zakatRecords`, `settings`, `users`, `cart`, `employeeSessions`.
 
@@ -92,6 +92,17 @@ When `settings.allowCartPriceEdit` is `true` and `currentUser.role === 'admin'`,
 
 ### Electron-specific
 `main.js` handles IPC for print (writes HTML to temp file, opens with `xdg-open`/system browser) and file save dialogs. The preload script (`preload.js`) exposes `window.electronAPI`. Linux builds use SwiftShader to avoid GPU issues in AppImage.
+
+## v2.9.8 Additions
+
+### Storage: localStorage → Y.js + IndexedDB (sync foundation)
+`src/store/yjs-store.ts` — one `Y.Doc` persisted by `y-indexeddb` (DB `matjari-doc`).
+- **Layout:** every collection in `COLLECTIONS` (products, customers, suppliers, sales, users, debts, zakatRecords, employeeSessions, supplierInvoices, supplierDebts, customInvoices) is a `Y.Map` keyed by record id → `{ v: record, o: orderKey }` (record-level merge for future sync; `o` = fractional order key so array order is preserved; duplicate ids get `id#2`, `#3`…; missing id → `__noid_i`). `settings` is a `Y.Map` keyed per field. `meta` holds `schemaVersion`, `migratedAt`, `migratedFrom`, `has:<collection>`.
+- **API:** `initStore()` (awaited in `index.tsx` before render), `storeGet(key, fallback)` (sync), `storeSet({key: value})` (diffs arrays → only changed records written, one transaction, origin `LOCAL_ORIGIN`), `storeFlush()` (await pending IDB writes — used before `location.reload()`), `onRemoteChange(fn)` (fires for non-local transactions — App re-reads that slice; this is the hook P2P sync will use), `restoreMigrationBackup()`, `clearStore()` (system reset).
+- **Migration (first 2.9.8 launch):** full snapshot of localStorage saved to IDB DB `matjari-backups` (`pre-migration-v1`) → fill Y.Doc → read back and deep-compare every collection + settings (key-order-insensitive). Any mismatch or IndexedDB failure ⇒ doc is cleared and the app runs in **legacy mode** (plain localStorage, exactly like 2.9.7). Never blocks startup.
+- **Mirror:** every `storeSet` also writes localStorage, and `initStore` rewrites the whole mirror from the doc at boot ⇒ downgrading to 2.9.7 loses nothing. (Drop the mirror once sync is stable; it keeps the ~5 MB localStorage limit.)
+- **UI:** `components/StorageSection.tsx` in Settings (before the maintenance zone): storage type, migration date, download pre-migration backup, rollback (admin password).
+- **Tests:** a node harness (fake-indexeddb) over `fixtures/*.json` + a synthetic set (3000 sales, duplicate/missing ids, large images), and a Playwright run of the real app (migrate → login → edit → close → wipe localStorage → reopen). Rebuild them from this description if needed; they are not committed.
 
 ## v2.9.7 Additions
 

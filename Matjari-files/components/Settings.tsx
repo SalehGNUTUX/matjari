@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ChevronDown, ChevronUp, LogOut, ShoppingBag, Lock, UserPlus, Trash2, ShieldAlert, Download, Github, Sun, Moon, Star, Users, RefreshCcw, X, UserCog, Edit2, RotateCcw, Settings2, Percent, Key, Globe, Shield, Gift, CreditCard, Languages, FileText } from 'lucide-react';
 import { AppSettings, User as AuthUser, ReceiptSize, Language } from '../types';
 import { openExternalLink } from '../src/capacitor-bridge';
+import { StorageSection } from './StorageSection';
 
 interface SettingsProps {
   settings: AppSettings;
@@ -396,7 +397,7 @@ export const Settings: React.FC<SettingsProps> = ({
       <Settings2 size={32} className="text-primary" />
       {t.settings || 'الإعدادات'}
       </h1>
-      <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.7</p>
+      <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.8</p>
       </div>
       </div>
 
@@ -493,7 +494,7 @@ export const Settings: React.FC<SettingsProps> = ({
     <Settings2 size={32} className="text-primary" />
     {t.settings || 'الإعدادات'}
     </h1>
-    <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.7</p>
+    <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.8</p>
     </div>
     </div>
 
@@ -1084,6 +1085,8 @@ export const Settings: React.FC<SettingsProps> = ({
     ⚠️ {t.delete_locks_note || 'عند تفعيل أي قفل، سيطلب النظام كلمة المرور عند كل عملية حذف أو تعديل'}
     </p>
     </section>
+
+    <StorageSection t={t} />
 
     <section className="bg-red-600/5 p-6 sm:p-16 rounded-2xl sm:rounded-[4rem] border-4 border-dashed border-red-600/20 text-center space-y-10 shadow-sm">
     <ShieldAlert className="mx-auto text-red-600 opacity-80" size={72} />

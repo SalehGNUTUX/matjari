@@ -1,6 +1,6 @@
 {
   "name": "matjari-pos",
-  "version": "2.9.7",
+  "version": "2.9.8",
   "description": "نظام إدارة المبيعات الذكي - Smart POS for Small Business",
   "main": "main.js",
   "author": {
@@ -52,7 +52,9 @@
     "qrcode.react": "^3.1.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "recharts": "^2.12.2"
+    "recharts": "^2.12.2",
+    "y-indexeddb": "^9.0.12",
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@capacitor/android": "^6.0.0",

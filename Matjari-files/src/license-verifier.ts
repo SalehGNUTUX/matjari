@@ -20,7 +20,7 @@
  * ⚠️ هذه آلية asymmetric مبسطة (HMAC مع shared secret).
  * للأمان الأقوى نستخدم EdDSA لاحقاً (في v2.9.11 مع التشفير E2E).
  *
- * في v2.9.7 نستخدم HMAC للبساطة. SECRET مدمج بصورة obfuscated.
+ * نستخدم HMAC للبساطة. SECRET لا يُدمج في الكود: يُمرَّر عند البناء عبر VITE_LICENSE_SECRET.
  */
 
 import { saveLicense, StoredLicense, clearLicense } from './edition-guard';

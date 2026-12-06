@@ -6,10 +6,16 @@ import { checkAndUpdateLastSeen } from './src/anti-tamper';
 import { ReprintModal } from './components/ReprintModal';
 import { Product, Sale, Customer, AppSettings, Language, Supplier, User, CartItem, Debt, ZakatRecord, EmployeeSession, ZakatMadhab, SupplierInvoice, SupplierDebt, CustomInvoice } from './types';
 import { translations } from './i18n';
+import { storeGet, storeSet, storeFlush, clearStore, onRemoteChange, COLLECTIONS, StoreKey } from './src/store/yjs-store';
 
 
 // ─── Storage helpers ────────────────────────────────────────────
+// v2.9.8: بيانات المتجر في Y.Doc/IndexedDB (src/store/yjs-store.ts) مع مرآة في localStorage.
+// ما يخص الجهاز فقط (currentUser، selectedItem...) يبقى في localStorage.
+const STORE_KEYS = new Set<string>(['settings', ...COLLECTIONS]);
+
 const loadFromStorage = <T,>(key: string, fallback: T): T => {
+  if (STORE_KEYS.has(key)) return storeGet<T>(key as StoreKey, fallback);
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return fallback;
@@ -80,9 +86,8 @@ const App: React.FC = () => {
 
   const [settings, setSettings] = useState<AppSettings>(() => {
     try {
-      const saved = localStorage.getItem('settings');
-      if (saved) {
-        const parsed = JSON.parse(saved);
+      const parsed = storeGet<any>('settings', null);
+      if (parsed) {
         return {
           ...INITIAL_SETTINGS,
           ...parsed,
@@ -177,10 +182,26 @@ const App: React.FC = () => {
 
   // ===== Auto-save to localStorage =====
   const saveToStorage = useCallback((data: Record<string, any>) => {
+    const storeData: Record<string, any> = {};
     Object.entries(data).forEach(([key, value]) => {
+      if (STORE_KEYS.has(key)) { storeData[key] = value; return; }
       try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { console.error('Storage error:', e); }
     });
+    if (Object.keys(storeData).length) storeSet(storeData);
   }, []);
+
+  // تغييرات قادمة من خارج الجلسة (استعادة نسخة / مزامنة أجهزة لاحقاً) ⇒ تحديث الحالة
+  useEffect(() => onRemoteChange((key) => {
+    const setters: Record<string, (v: any) => void> = {
+      products: setProducts, customers: setCustomers, suppliers: setSuppliers, sales: setSales,
+      users: setUsers, debts: setDebts, zakatRecords: setZakatRecords, employeeSessions: setEmployeeSessions,
+      supplierInvoices: setSupplierInvoices, supplierDebts: setSupplierDebts, customInvoices: setCustomInvoices,
+    };
+    if (key === 'settings') {
+      const s = storeGet<any>('settings', null);
+      if (s) setSettings(prev => ({ ...prev, ...s }));
+    } else setters[key]?.(storeGet<any[]>(key, []));
+  }), []);
 
   useEffect(() => { saveToStorage({ settings }); }, [settings]);
   useEffect(() => { if (currentUser) saveToStorage({ products, customers, suppliers, users }); }, [products, customers, suppliers, users]);
@@ -336,7 +357,7 @@ const App: React.FC = () => {
     if (d.products) { setProducts(d.products); saveToStorage({ products: d.products }); }
     if (d.customers) { setCustomers(d.customers); saveToStorage({ customers: d.customers }); }
     if (d.suppliers) { setSuppliers(d.suppliers); saveToStorage({ suppliers: d.suppliers }); }
-    if (d.settings) { setSettings(s => ({ ...INITIAL_SETTINGS, ...d.settings })); localStorage.setItem('settings', JSON.stringify(d.settings)); }
+    if (d.settings) { setSettings(s => ({ ...INITIAL_SETTINGS, ...d.settings })); saveToStorage({ settings: d.settings }); }
     if (d.sales) { setSales(d.sales); saveToStorage({ sales: d.sales }); }
     if (d.users) { setUsers(d.users); saveToStorage({ users: d.users }); }
     if (d.debts) { setDebts(d.debts); saveToStorage({ debts: d.debts }); }
@@ -346,8 +367,8 @@ const App: React.FC = () => {
     if (d.supplierDebts) { setSupplierDebts(d.supplierDebts); saveToStorage({ supplierDebts: d.supplierDebts }); }
     if (d.customInvoices) { setCustomInvoices(d.customInvoices); saveToStorage({ customInvoices: d.customInvoices }); }
 
-    // ✅ AUTO-REFRESH after import
-    setTimeout(() => window.location.reload(), 500);
+    // ✅ AUTO-REFRESH after import — بعد التأكد من كتابة كل شيء في IndexedDB
+    storeFlush().then(() => setTimeout(() => window.location.reload(), 300));
   };
 
   const handleResetSystem = async (): Promise<boolean> => {
@@ -364,9 +385,10 @@ const App: React.FC = () => {
     const a = document.createElement('a'); a.href = url; a.download = `matjari-backup-${Date.now()}.json`;
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
 
-    setTimeout(() => {
+    setTimeout(async () => {
       if (window.confirm('✅ تم تحميل النسخة الاحتياطية. هل تريد المتابعة في إعادة التعيين؟')) {
         localStorage.clear();
+        await clearStore();
         window.location.reload();
       }
     }, 1000);

@@ -3,7 +3,7 @@
 </div>
 
 # متجري | MATJARI POS
-### نظام إدارة المبيعات الذكي — v2.9.7 Beta
+### نظام إدارة المبيعات الذكي — v2.9.8 Beta
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://github.com/SalehGNUTUX/matjari/blob/main/LICENSE)
 [![Release](https://img.shields.io/badge/Release-v2.9.4--beta-green)](https://github.com/SalehGNUTUX/matjari/releases/tag/matjari-2.9.4-beta)
