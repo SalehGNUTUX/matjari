@@ -14,3 +14,7 @@ export { Calculator } from './Calculator';
 export { BarcodeScanner } from './BarcodeScanner';
 export { ReprintModal } from './ReprintModal';
 export { ErrorBoundary } from './ErrorBoundary';
+export { PrintFrame } from './PrintFrame';
+export { TrialBanner } from './TrialBanner';
+export { LicenseActivation } from './LicenseActivation';
+export { EditionBadge } from './EditionBadge';

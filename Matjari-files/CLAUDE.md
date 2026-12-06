@@ -73,7 +73,7 @@ When `settings.allowCartPriceEdit` is `true` and `currentUser.role === 'admin'`,
 `POS.tsx` has a `keydown` listener for USB/Bluetooth external scanners. It uses refs (`hidProductsRef`, `hidSaleTypeRef`, `hidSetCartRef`) to avoid stale closures — the effect has **empty deps** and reads all mutable values through refs. The scanner detects rapid key sequences (< 200ms between chars) as barcode input and handles both `Enter`/`Tab` terminators and no-terminator scanners (auto-processes after 100ms silence for codes ≥ 8 chars). The price-validation logic is duplicated inside the HID handler (same rules as `addToCart`).
 
 ### Receipt System
-`generateReceiptHTML()` in `POS.tsx` produces size-aware HTML for printing. Four sizes are supported via `settings.receiptSize: ReceiptSize`:
+`generateReceiptHTML()` in `src/receipt-renderer.ts` produces size-aware HTML for printing. Four sizes are supported via `settings.receiptSize: ReceiptSize`:
 
 | Value | Paper | Layout |
 |---|---|---|
@@ -82,9 +82,9 @@ When `settings.allowCartPriceEdit` is `true` and `currentUser.role === 'admin'`,
 | `'A5'` | A5 sheet | 5-col table with sale type badge column, info grid, totals block aligned right |
 | `'A4'` | A4 sheet | Same as A5 but larger fonts and totals block |
 
-The React receipt preview modal adapts its width (`max-w-sm` for thermal, `max-w-xl`/`max-w-2xl` for A5/A4) and renders the same data using JSX. For Android, `printOrShare()` screenshots the preview DOM — so the JSX preview and the HTML must stay in sync visually.
+**Preview = print (v2.9.7 fix):** there is no separate JSX preview anymore. `components/HtmlPreview.tsx` renders the exact print HTML inside a sandboxed `srcdoc` iframe (auto-fit to width, or `zoom`), measures its height, and exposes `getCaptureElement()` (`.c` for receipts, `.invoice` for the editor) + `whenReady()`. POS, ReprintModal and InvoiceEditor all use it; the same element is what `html2canvas` captures for "save PNG" and for Android share. QR codes come from `src/qr-util.tsx` → `qrSvgDataUrl(value)` (call from effects/handlers, not during render).
 
-The QR code (`QRCodeSVG`, id `receipt-qr-svg`) is always centered at the bottom. `captureQRDataUrl()` serializes the SVG to a base64 data URL for embedding in the print HTML.
+**Store colors:** `getInvoiceColors(settings)` in `receipt-renderer.ts` is the single source for `invoiceColors` (arc/title/table/footer) — used by POS receipts (all 4 sizes) and InvoiceEditor. Defaults: arc `#f59e0b`, others `#0284c7`. All user text in receipt HTML goes through `escapeHTML`. The receipt font uses an absolute URL (`receiptFontURL()`) so it loads in srcdoc/blob iframes.
 
 ### Android-specific
 - `android-patches/MainActivity.java` replaces the generated file after `cap sync` — `build-apk.sh` handles this automatically.
@@ -92,6 +92,91 @@ The QR code (`QRCodeSVG`, id `receipt-qr-svg`) is always centered at the bottom.
 
 ### Electron-specific
 `main.js` handles IPC for print (writes HTML to temp file, opens with `xdg-open`/system browser) and file save dialogs. The preload script (`preload.js`) exposes `window.electronAPI`. Linux builds use SwiftShader to avoid GPU issues in AppImage.
+
+## v2.9.7 Additions
+
+### Dual Edition System (FOSS + Commercial)
+Single codebase produces two distinct builds via `VITE_EDITION`:
+- **FOSS** (default): GPL v3, no restrictions, free
+- **Commercial**: 14-day / 50-invoice trial → unlock via 24-char license key (500 MAD lifetime)
+
+Core modules:
+- `src/edition-guard.ts` — `Edition` + `LicenseStatus` types, `computeLicenseState()`, install-date tracking
+- `src/license-verifier.ts` — Crockford base32, HMAC-SHA256 via Web Crypto, 24-char keys `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`
+- `src/anti-tamper.ts` — AES-GCM encrypted last-seen-time, triple-storage (localStorage + IndexedDB + future Capacitor Filesystem)
+- `src/watermark.ts` — diagonal "TRIAL" overlay at 15% opacity, applied in all printed HTML (POS receipt + InvoiceEditor + Inventory label)
+
+UI components:
+- `components/TrialBanner.tsx` — sticky top bar shows remaining days/invoices
+- `components/LicenseActivation.tsx` — modal for entering 24-char key
+- `components/EditionBadge.tsx` — FOSS/TRIAL/LICENSED badge in Settings
+- `components/PrintFrame.tsx` ⭐ — in-app iframe-based print modal (replaces external browser/Share for Web+Electron)
+
+App.tsx integration:
+- Tamper check at boot (`checkAndUpdateLastSeen()`)
+- Blocked-state screens (`tamperBlocked` / `licenseState.status === 'expired' | 'over-limit'`)
+- `licenseState = useMemo()` recomputed when sales/customInvoices change
+- Global hook `window.__matjariShowPrintModal(html, saleId)` → PrintFrame
+- Global hook `window.__matjariSendToEditor(saleId)` (existing from v2.9.6)
+
+### Receipt Renderer (Shared Utility) ⭐
+`src/receipt-renderer.ts` (~350 lines) is the single source of truth for printed receipt HTML.
+- Consumed by both `POS.tsx` and `ReprintModal.tsx` → identical formatting (logo + store name)
+- `RECEIPT_I18N` dictionary in 3 languages (AR/EN/FR)
+- Reads `settings.receiptLanguage` to translate **all** static text (invoice #, date, customer, items table, total, etc.)
+- `getReceiptStrings(lang)` exported for use in JSX previews to keep them in sync
+- CSS optimized for Android Print Framework: `body { display:flex; justify-content:center }` + `.c { max-width: pageW }` — thermal 80mm content renders centered on A5/A4 paper without distortion
+
+### Print Architecture (Fix #9, #11 — final)
+Web + Electron flow:
+1. `printOrShare(html)` checks `window.__matjariShowPrintModal` → calls it directly
+2. `App.tsx` renders `<PrintFrame html={...} onClose={...}>` modal
+3. iframe loads HTML via Blob URL, auto-triggers `iframe.contentWindow.print()` after 300ms
+4. User stays inside the app — no external browser tabs
+
+Android flow (Fix #1, #10, #14):
+- HTML → `html2canvas` → PNG → `Share.share` with sanitized filename `invoice-{id}.png`
+- File written to `Directory.Documents` (with Cache fallback)
+- Share dialog now correctly shows Android Print Service in suggestions
+- InvoiceEditor passes `pageContentRef.current` to enable PNG conversion (avoids HTML share)
+
+The bridge function `printOrShare` no longer has an Electron-specific branch — Electron uses the same path as Web.
+
+### InvoiceEditor Mobile Cards (Fix #4)
+On `md+` screens: original 12-col grid layout (unchanged).
+On mobile: each item renders as a **collapsible card**:
+- Collapsed: numbered avatar + product name + qty × price + total + chevron
+- Expanded: stacked form (product picker, details, qty, unit price, discount, tax%) + Done button
+- State: `expandedItemIdx: number | null` — auto-opens new items when added via `addItem`
+
+### Translations
+`i18n.ts` grew from 1494 → 1675 lines. 53 new keys per language for InvoiceEditor (28 of 94 keys it uses were already defined in other sections). 7 duplicates avoided (keys like `invoice_number`, `customer_name`, `sale`, `filter`, `active`, `remaining`, `no_customers` exist elsewhere).
+
+### Settings — Invoice Customization Section
+Already from v2.9.6 but extended with 4 new security toggles:
+- `confirmDeleteSupplierInvoice`, `confirmDeleteSupplierDebt`, `confirmRecordSupplierPayment`, `confirmDeleteCustomInvoice`
+
+### Bug Fixes
+- **POS Checkout reset**: `useEffect(() => { if (isCheckoutOpen) setPaymentMethod('cash'); }, [isCheckoutOpen])` — prevents "debt" persisting from previous sale (especially for installment).
+- **Suppliers handleDelete**: was checking `confirmDeleteInventory` instead of `confirmDeleteSuppliers` (typo from v2.9.6).
+- **Filename sanitization**: `sanitizeFilename()` strips Arabic chars to ASCII for cross-platform compatibility.
+
+### Build Scripts
+- `build-foss.sh` — VITE_EDITION=foss → `release/foss/{ver}/` (handles "Text file busy" via `safe_copy` helper)
+- `build-commercial.sh` — VITE_EDITION=commercial → `Matjari-CV/trial/{ver}/`
+- Both produce AppImage + APK + web/ with SHA256SUMS
+- Targets: `all` / `web` / `appimage` / `apk`
+
+### Distribution: Matjari-CV Repository
+Separate workspace at `~/MY SCREPT/Matjari-CV/`:
+- `license-tool/` — Node.js script `generate-key.js` generates HMAC-signed 24-char keys (writes `customers.json` registry, `secret.key` in .gitignore)
+- `website/` — 4-page HTML site (index/download/checkout/activate) for commercial distribution
+- `trial/{ver}/`, `full/{ver}/` — build artifact destinations
+- `README.md` documents the commercial workflow
+
+The code stays open-source (GPL v3 doesn't forbid selling). Commercial sells *service* (packaging + support + security updates), not exclusive code.
+
+---
 
 ## v2.9.6 Additions
 

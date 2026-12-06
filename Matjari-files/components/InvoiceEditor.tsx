@@ -4,12 +4,15 @@ import {
   Package, Calendar, DollarSign, Edit2, Copy, Database, FilePlus, AlertCircle,
   RotateCcw, Shield, Camera, ScanLine
 } from 'lucide-react';
-import { QRCodeSVG } from 'qrcode.react';
+import { HtmlPreview, HtmlPreviewHandle, mmToPx } from './HtmlPreview';
+import { qrSvgDataUrl } from '../src/qr-util';
+import { getInvoiceColors } from '../src/receipt-renderer';
 import {
   CustomInvoice, CustomInvoiceItem, Customer, Product, Sale, Debt,
   SupplierInvoice, AppSettings, User, Language
 } from '../types';
 import { printOrShare } from '../src/capacitor-bridge';
+import { getWatermarkHTML } from '../src/watermark';
 import { BarcodeScanner } from './BarcodeScanner';
 
 interface InvoiceEditorProps {
@@ -73,22 +76,23 @@ export const InvoiceEditor: React.FC<InvoiceEditorProps> = ({
   // ─── Pickers ───────────────────────────────────────────────
   const [customerPicker, setCustomerPicker] = useState(false);
   const [productPicker, setProductPicker] = useState<number | null>(null);
+  const [expandedItemIdx, setExpandedItemIdx] = useState<number | null>(0); // الموبايل: أي بند مفتوح للتحرير
   const [sourcePicker, setSourcePicker] = useState<'sale' | 'supplierInvoice' | 'debt' | null>(null);
   const [previewInvoice, setPreviewInvoice] = useState<CustomInvoice | null>(null);
   const [previewPaper, setPreviewPaper] = useState<'A4' | 'A5'>(settings.invoicePaperSize || 'A4');
   const [zoom, setZoom] = useState(0.65);
   const previewRef = useRef<HTMLDivElement>(null);
-  const pageContentRef = useRef<HTMLDivElement>(null);
+  const pagePreviewRef = useRef<HtmlPreviewHandle>(null);
+  const [previewContentH, setPreviewContentH] = useState(0);
 
   // عدّاد صفحات فعلي من DOM
   const [actualPageCount, setActualPageCount] = useState(1);
   useEffect(() => {
     if (!previewInvoice) { setActualPageCount(1); return; }
     const t = setTimeout(() => {
-      const el = pageContentRef.current;
-      if (!el) return;
-      // scrollHeight لا يتأثر بـ transform: scale
-      const realHeightPx = el.scrollHeight;
+      // ارتفاع المستند الفعلي داخل iframe المعاينة (نفس HTML الطباعة)
+      const realHeightPx = previewContentH;
+      if (!realHeightPx) return;
       const pageHeightMm = previewPaper === 'A5' ? 210 : 297;
       const pxPerMm = 96 / 25.4; // ≈ 3.78
       // إضافة هامش أمان 5mm (لتجنّب القطع على حواف الصفحات)
@@ -97,7 +101,7 @@ export const InvoiceEditor: React.FC<InvoiceEditorProps> = ({
       setActualPageCount(pages);
     }, 80);
     return () => clearTimeout(t);
-  }, [previewInvoice, previewPaper, zoom]);
+  }, [previewInvoice, previewPaper, previewContentH]);
 
   // ─── Undo toast ────────────────────────────────────────────
   const [undoDelete, setUndoDelete] = useState<{
@@ -213,7 +217,12 @@ export const InvoiceEditor: React.FC<InvoiceEditorProps> = ({
   }, [form.items]);
 
   // ─── Item ops ──────────────────────────────────────────────
-  const addItem = () => setForm(p => ({ ...p, items: [...p.items, blankItem()] }));
+  const addItem = () => setForm(p => {
+    const next = { ...p, items: [...p.items, blankItem()] };
+    // افتح البند الجديد تلقائياً على الموبايل
+    setExpandedItemIdx(next.items.length - 1);
+    return next;
+  });
   const removeItem = (i: number) => {
     const removed = form.items[i];
     setForm(p => ({ ...p, items: p.items.filter((_, idx) => idx !== i) }));
@@ -377,11 +386,7 @@ export const InvoiceEditor: React.FC<InvoiceEditorProps> = ({
   const generateInvoiceHTML = (inv: CustomInvoice, qrDataUrl: string, paperOverride?: 'A4' | 'A5'): string => {
     const esc = (s: string) => (s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
     const storeLogo = (settings as any).storeLogo;
-    const c = settings.invoiceColors || {};
-    const arcColor = c.arc || c.accent || '#f59e0b';
-    const titleColor = c.title || c.header || c.primary || '#0284c7';
-    const tableColor = c.table || c.header || c.primary || '#0284c7';
-    const footerColor = c.footer || c.primary || '#0284c7';
+    const { arc: arcColor, title: titleColor, table: tableColor, footer: footerColor } = getInvoiceColors(settings);
     const arcPos = settings.invoiceArcPosition || 'left';
     const paperSize = paperOverride || settings.invoicePaperSize || 'A4';
     const isA5 = paperSize === 'A5';
@@ -598,6 +603,7 @@ export const InvoiceEditor: React.FC<InvoiceEditorProps> = ({
   .footer .verify-txt { color: #9ca3af; font-size: ${isA5?'7pt':'7.5pt'}; line-height: 1.3; }
 </style></head>
 <body>
+  ${getWatermarkHTML(0)}
   <div class="invoice">
     <div class="arc-deco"></div>
 
@@ -690,27 +696,35 @@ export const InvoiceEditor: React.FC<InvoiceEditorProps> = ({
       </div>
     </div>
   </div>
-  <script>setTimeout(()=>{try{window.print()}catch(e){}},400)</script>
 </body></html>`;
   };
 
   // ─── Print ─────────────────────────────────────────────────
-  const captureQR = (id: string): string => {
-    try {
-      const svgEl = document.querySelector(`#${id}`) as SVGElement | null;
-      if (!svgEl) return '';
-      const serialized = new XMLSerializer().serializeToString(svgEl);
-      return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(serialized)))}`;
-    } catch { return ''; }
+  const printInvoice = async (inv: CustomInvoice, paperOverride?: 'A4' | 'A5') => {
+    // نفس HTML المعاينة تماماً (نفس QR ونفس المقاس)
+    const qr = qrSvgDataUrl(inv.invoiceNumber, 128, 'M', false);
+    const html = generateInvoiceHTML(inv, qr, paperOverride || previewPaper);
+    setPreviewQr(qr);
+    setPreviewInvoice(inv);
+    // انتظار تحميل المعاينة كي يُلتقط عنصرها كصورة PNG على Android
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await Promise.race([
+      pagePreviewRef.current?.whenReady() ?? Promise.resolve(),
+      new Promise(r => setTimeout(r, 2500)),
+    ]);
+    await printOrShare(html, inv.invoiceNumber || inv.id, pagePreviewRef.current?.getCaptureElement() || undefined);
   };
 
-  const printInvoice = async (inv: CustomInvoice, paperOverride?: 'A4' | 'A5') => {
-    setPreviewInvoice(inv);
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const qr = captureQR('preview-qr-svg');
-    const html = generateInvoiceHTML(inv, qr, paperOverride || previewPaper);
-    await printOrShare(html, inv.invoiceNumber || inv.id, undefined);
-  };
+  // QR + HTML المعاينة — مصدر واحد مع الطباعة
+  const [previewQr, setPreviewQr] = useState('');
+  useEffect(() => {
+    setPreviewQr(previewInvoice ? qrSvgDataUrl(previewInvoice.invoiceNumber, 128, 'M', false) : '');
+  }, [previewInvoice?.invoiceNumber]);
+  const previewHTML = useMemo(
+    () => previewInvoice ? generateInvoiceHTML(previewInvoice, previewQr, previewPaper) : '',
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [previewInvoice, previewQr, previewPaper, settings, cur]
+  );
 
   // ─── Filters ───────────────────────────────────────────────
   const filteredInvoices = useMemo(() => {
@@ -841,42 +855,137 @@ export const InvoiceEditor: React.FC<InvoiceEditorProps> = ({
               <button onClick={addItem} className="text-xs text-primary font-bold flex items-center gap-1"><Plus size={12}/>{t.add_item || 'إضافة بند'}</button>
             </div>
             <div className="space-y-2">
-              {form.items.map((it, i) => (
-                <div key={i} className="bg-gray-50 dark:bg-gray-900/30 p-2 rounded-xl">
-                  <div className="grid grid-cols-12 gap-1 items-center mb-1">
-                    <div className="col-span-4 flex gap-1">
-                      <input type="text" value={it.productName} onChange={e => updateItem(i, { productName: e.target.value })}
-                        placeholder={t.product_name || 'اسم المنتج'}
-                        className="flex-1 px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-xs dark:text-white"/>
-                      <button onClick={() => setProductPicker(i)} title={t.pick_product || 'اختر من المخزون'}
-                        className="px-2 bg-primary/10 text-primary rounded-lg hover:bg-primary hover:text-white"><Search size={12}/></button>
+              {form.items.map((it, i) => {
+                const isExpanded = expandedItemIdx === i;
+                const isFilled = (it.productName || '').trim().length > 0;
+                return (
+                  <div key={i} className="bg-gray-50 dark:bg-gray-900/30 rounded-xl overflow-hidden">
+
+                    {/* ════════ DESKTOP VIEW (md+) — الجدول الأصلي ════════ */}
+                    <div className="hidden md:block p-2">
+                      <div className="grid grid-cols-12 gap-1 items-center mb-1">
+                        <div className="col-span-4 flex gap-1">
+                          <input type="text" value={it.productName} onChange={e => updateItem(i, { productName: e.target.value })}
+                            placeholder={t.product_name || 'اسم المنتج'}
+                            className="flex-1 px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-xs dark:text-white"/>
+                          <button onClick={() => setProductPicker(i)} title={t.pick_product || 'اختر من المخزون'}
+                            className="px-2 bg-primary/10 text-primary rounded-lg hover:bg-primary hover:text-white"><Search size={12}/></button>
+                        </div>
+                        <input type="text" value={it.details || ''} onChange={e => updateItem(i, { details: e.target.value })}
+                          placeholder={t.details || 'تفاصيل'}
+                          className="col-span-3 px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-xs dark:text-white"/>
+                        <input type="number" value={it.quantity || ''} onChange={e => updateItem(i, { quantity: parseFloat(e.target.value) || 0 })}
+                          onFocus={e => e.target.select()} placeholder={t.qty || 'كمية'}
+                          className="col-span-1 px-1 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-xs text-center dark:text-white"/>
+                        <input type="number" step="0.01" value={it.unitPrice || ''} onChange={e => updateItem(i, { unitPrice: parseFloat(e.target.value) || 0 })}
+                          onFocus={e => e.target.select()} placeholder={t.price || 'سعر'}
+                          className="col-span-2 px-1 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-xs text-center dark:text-white"/>
+                        <input type="number" step="0.01" value={it.discount || ''} onChange={e => updateItem(i, { discount: parseFloat(e.target.value) || 0 })}
+                          onFocus={e => e.target.select()} placeholder={t.discount_short || 'خصم'}
+                          className="col-span-1 px-1 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-xs text-center dark:text-white"/>
+                        <input type="number" step="0.01" value={it.taxRate || ''} onChange={e => updateItem(i, { taxRate: parseFloat(e.target.value) || 0 })}
+                          onFocus={e => e.target.select()} placeholder="%ض"
+                          className="col-span-1 px-1 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-xs text-center dark:text-white"/>
+                      </div>
+                      <div className="flex items-center justify-between text-xs">
+                        <button onClick={() => removeItem(i)} className="text-red-500 p-1 hover:bg-red-50 dark:hover:bg-red-900/20 rounded">
+                          <X size={12}/>
+                        </button>
+                        <div className="font-bold text-primary">
+                          {t.line_total || 'إجمالي البند'}: {it.total.toFixed(2)} {cur}
+                        </div>
+                      </div>
                     </div>
-                    <input type="text" value={it.details || ''} onChange={e => updateItem(i, { details: e.target.value })}
-                      placeholder={t.details || 'تفاصيل'}
-                      className="col-span-3 px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-xs dark:text-white"/>
-                    <input type="number" value={it.quantity || ''} onChange={e => updateItem(i, { quantity: parseFloat(e.target.value) || 0 })}
-                      onFocus={e => e.target.select()} placeholder={t.qty || 'كمية'}
-                      className="col-span-1 px-1 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-xs text-center dark:text-white"/>
-                    <input type="number" step="0.01" value={it.unitPrice || ''} onChange={e => updateItem(i, { unitPrice: parseFloat(e.target.value) || 0 })}
-                      onFocus={e => e.target.select()} placeholder={t.price || 'سعر'}
-                      className="col-span-2 px-1 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-xs text-center dark:text-white"/>
-                    <input type="number" step="0.01" value={it.discount || ''} onChange={e => updateItem(i, { discount: parseFloat(e.target.value) || 0 })}
-                      onFocus={e => e.target.select()} placeholder={t.discount_short || 'خصم'}
-                      className="col-span-1 px-1 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-xs text-center dark:text-white"/>
-                    <input type="number" step="0.01" value={it.taxRate || ''} onChange={e => updateItem(i, { taxRate: parseFloat(e.target.value) || 0 })}
-                      onFocus={e => e.target.select()} placeholder="%ض"
-                      className="col-span-1 px-1 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-xs text-center dark:text-white"/>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <button onClick={() => removeItem(i)} className="text-red-500 p-1 hover:bg-red-50 dark:hover:bg-red-900/20 rounded">
-                      <X size={12}/>
-                    </button>
-                    <div className="font-bold text-primary">
-                      {t.line_total || 'إجمالي البند'}: {it.total.toFixed(2)} {cur}
+
+                    {/* ════════ MOBILE VIEW — بطاقة مطوية ════════ */}
+                    <div className="md:hidden">
+                      {/* الرأس المطوي (دائم) */}
+                      <button onClick={() => setExpandedItemIdx(isExpanded ? null : i)}
+                        className="w-full p-3 flex items-center gap-3 text-start">
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-black flex-shrink-0 ${isFilled ? 'bg-primary text-white' : 'bg-gray-300 text-gray-600'}`}>
+                          {i + 1}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          {isFilled ? (
+                            <>
+                              <p className="font-bold text-sm text-gray-800 dark:text-white truncate">{it.productName}</p>
+                              <p className="text-xs text-gray-500">
+                                <span className="font-mono">{it.quantity}</span> × <span className="font-mono">{it.unitPrice.toFixed(2)}</span>
+                                {it.discount > 0 && <span className="text-red-500 mx-1">−{it.discount.toFixed(2)}</span>}
+                                {it.taxRate > 0 && <span className="text-blue-500 mx-1">+{it.taxRate}%</span>}
+                              </p>
+                            </>
+                          ) : (
+                            <p className="text-sm text-gray-400 italic">{t.tap_to_edit || 'انقر للتحرير'}</p>
+                          )}
+                        </div>
+                        <div className="text-end flex-shrink-0">
+                          <p className="font-black text-primary text-sm">{it.total.toFixed(2)}</p>
+                          <p className="text-[9px] text-gray-400">{cur}</p>
+                        </div>
+                        <span className={`text-gray-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`}>▼</span>
+                      </button>
+
+                      {/* المحتوى المُوسَّع */}
+                      {isExpanded && (
+                        <div className="p-3 pt-0 space-y-2 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
+                          <div className="pt-2">
+                            <label className="text-[10px] font-bold text-gray-500 block mb-1">{t.product_name || 'اسم المنتج'} *</label>
+                            <div className="flex gap-1">
+                              <input type="text" value={it.productName} onChange={e => updateItem(i, { productName: e.target.value })}
+                                placeholder={t.product_name || 'اسم المنتج'}
+                                className="flex-1 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-sm dark:text-white"/>
+                              <button onClick={() => setProductPicker(i)} title={t.pick_product || 'اختر من المخزون'}
+                                className="px-3 bg-primary/10 text-primary rounded-lg hover:bg-primary hover:text-white"><Search size={14}/></button>
+                            </div>
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-bold text-gray-500 block mb-1">{t.details || 'تفاصيل'}</label>
+                            <input type="text" value={it.details || ''} onChange={e => updateItem(i, { details: e.target.value })}
+                              className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-sm dark:text-white"/>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] font-bold text-gray-500 block mb-1">{t.qty || 'الكمية'}</label>
+                              <input type="number" value={it.quantity || ''} onChange={e => updateItem(i, { quantity: parseFloat(e.target.value) || 0 })}
+                                onFocus={e => e.target.select()}
+                                className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-sm text-center dark:text-white"/>
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-gray-500 block mb-1">{t.price || 'سعر الوحدة'}</label>
+                              <input type="number" step="0.01" value={it.unitPrice || ''} onChange={e => updateItem(i, { unitPrice: parseFloat(e.target.value) || 0 })}
+                                onFocus={e => e.target.select()}
+                                className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-sm text-center dark:text-white"/>
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-gray-500 block mb-1">{t.discount || 'الخصم'}</label>
+                              <input type="number" step="0.01" value={it.discount || ''} onChange={e => updateItem(i, { discount: parseFloat(e.target.value) || 0 })}
+                                onFocus={e => e.target.select()}
+                                className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-sm text-center dark:text-white"/>
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-gray-500 block mb-1">{t.tax_pct || 'نسبة الضريبة %'}</label>
+                              <input type="number" step="0.01" value={it.taxRate || ''} onChange={e => updateItem(i, { taxRate: parseFloat(e.target.value) || 0 })}
+                                onFocus={e => e.target.select()}
+                                className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 text-sm text-center dark:text-white"/>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between pt-2">
+                            <button onClick={() => removeItem(i)}
+                              className="flex items-center gap-1 text-red-500 text-xs font-bold p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20">
+                              <X size={14}/> {t.remove || 'حذف البند'}
+                            </button>
+                            <button onClick={() => setExpandedItemIdx(null)}
+                              className="bg-primary text-white text-xs font-black px-4 py-2 rounded-lg">
+                              ✓ {t.done || 'تم'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* الملخص */}
@@ -1106,172 +1215,15 @@ export const InvoiceEditor: React.FC<InvoiceEditorProps> = ({
               </div>
             </div>
             <div ref={previewRef} className="overflow-auto p-4 bg-gray-200 dark:bg-gray-900" style={{ minHeight: '60vh' }}>
-              {(() => {
-                const c = settings.invoiceColors || {};
-                const arcColor = c.arc || c.accent || '#f59e0b';
-                const titleColor = c.title || c.header || c.primary || '#0284c7';
-                const tableColor = c.table || c.header || c.primary || '#0284c7';
-                const footerColor = c.footer || c.primary || '#0284c7';
-                const arcPos = settings.invoiceArcPosition || 'left';
-                const isA5 = previewPaper === 'A5';
-                const pageW = isA5 ? '148mm' : '210mm';
-                const pageH = isA5 ? '210mm' : '297mm';
-                const arcW = isA5 ? '30mm' : '40mm';
-                const arcH = isA5 ? '26mm' : '34mm';
-                const footH = isA5 ? '14mm' : '17mm';
-                const pageSidePad = isA5 ? '10mm' : '14mm';
-                const titleFs = isA5 ? '20pt' : '28pt';
-                const bodyFs = isA5 ? '8pt' : '9pt';
-                const payLabel = previewInvoice.paymentMethod === 'cash' ? 'نقداً' : previewInvoice.paymentMethod === 'card' ? 'بطاقة' : previewInvoice.paymentMethod === 'transfer' ? 'حوالة' : 'آجل';
-                const arcSideStyle: React.CSSProperties = arcPos === 'left'
-                  ? { left: 0, top: 0, borderRadius: '0 0 100% 0' }
-                  : { right: 0, top: 0, borderRadius: '0 0 0 100%' };
-                return (
-                  <div style={{ transform: `scale(${zoom})`, transformOrigin: 'top center', transition: 'transform 0.2s', width: pageW, margin: '0 auto', paddingBottom: `${Math.max(0, (1 - zoom) * 200)}mm` }}>
-                    <div ref={pageContentRef} className="shadow-2xl" style={{
-                      background: 'white', width: pageW, minHeight: pageH, position: 'relative',
-                      padding: `${isA5?'12mm':'15mm'} ${pageSidePad} ${footH} ${pageSidePad}`,
-                      fontFamily: 'Tahoma', overflow: 'hidden', color: '#1f2937'
-                    }}>
-                      {/* القوس الصغير */}
-                      <div style={{ position: 'absolute', ...arcSideStyle, width: arcW, height: arcH, background: arcColor, zIndex: 0 }}/>
-
-                      {/* رأس الصفحة */}
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isA5?'6mm':'9mm', position: 'relative', zIndex: 1 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: isA5?'3mm':'4mm', flexDirection: arcPos === 'left' ? 'row' : 'row-reverse' }}>
-                          <div style={{ background: 'white', borderRadius: isA5?'3mm':'4mm', padding: isA5?'1.5mm':'2mm', boxShadow: '0 1mm 3mm rgba(0,0,0,0.12)', width: isA5?'16mm':'20mm', height: isA5?'16mm':'20mm', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                            {(settings as any).storeLogo
-                              ? <img src={(settings as any).storeLogo} style={{ width: '100%', height: '100%', objectFit: 'contain' }}/>
-                              : <div style={{ width: '100%', height: '100%', background: tableColor, borderRadius: '2mm', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: isA5?'8pt':'10pt', fontWeight: 900 }}>LOGO</div>}
-                          </div>
-                          <div style={{ textAlign: arcPos === 'left' ? 'right' : 'left' }}>
-                            <h2 style={{ margin: 0, fontSize: isA5?'13pt':'17pt', fontWeight: 900, color: '#1f2937', letterSpacing: '-0.3pt' }}>{settings.storeName || 'متجري'}</h2>
-                            {settings.storeSubtitle && <p style={{ margin: '1mm 0 0', fontSize: isA5?'7pt':'8pt', color: '#6b7280' }}>{settings.storeSubtitle}</p>}
-                          </div>
-                        </div>
-                        <div style={{ fontSize: titleFs, fontWeight: 900, color: titleColor, letterSpacing: '-0.8pt' }}>فاتورة مبيعات</div>
-                      </div>
-
-                      {/* شريط ميتا الفاتورة الأفقي */}
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: isA5?'1.5mm':'2mm', marginBottom: isA5?'2mm':'3mm', padding: isA5?'2mm 2.5mm':'2.5mm 3.5mm', background: 'white', border: '1px solid #e5e7eb', borderRadius: isA5?'2mm':'2.5mm', position: 'relative', zIndex: 1 }}>
-                        {[
-                          { ic: '📄', lbl: 'رقم الفاتورة', val: previewInvoice.invoiceNumber },
-                          { ic: '📅', lbl: 'التاريخ', val: fmtDate(previewInvoice.date) },
-                          { ic: '💳', lbl: 'طريقة الدفع', val: payLabel },
-                          { ic: '🗄', lbl: 'المصدر', val: previewInvoice.sourceType === 'sale' ? 'مبيعات' : previewInvoice.sourceType === 'supplierInvoice' ? 'شراء' : previewInvoice.sourceType === 'debt' ? 'دين' : 'يدوي' }
-                        ].map((m, i) => (
-                          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: isA5?'2mm':'2.5mm', minWidth: 0 }}>
-                            <div style={{ width: isA5?'7mm':'9mm', height: isA5?'7mm':'9mm', background: tableColor + '15', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: isA5?'8pt':'10pt', flexShrink: 0 }}>{m.ic}</div>
-                            <div style={{ minWidth: 0, lineHeight: 1.2 }}>
-                              <div style={{ color: '#9ca3af', fontSize: isA5?'6.5pt':'7.5pt' }}>{m.lbl}</div>
-                              <div style={{ color: '#1f2937', fontSize: isA5?'8.5pt':'9.5pt', fontWeight: 800 }}>{m.val}</div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* كرت العميل الأفقي */}
-                      <div style={{ background: 'white', border: '1px solid #e5e7eb', borderRadius: isA5?'2mm':'2.5mm', padding: isA5?'2mm 3mm':'2.5mm 4mm', marginBottom: isA5?'3mm':'4mm', display: 'flex', alignItems: 'center', gap: isA5?'3mm':'4mm', flexWrap: 'wrap', fontSize: bodyFs, position: 'relative', zIndex: 1 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '1.5mm', color: tableColor, fontWeight: 900, fontSize: isA5?'9pt':'10pt', whiteSpace: 'nowrap', paddingLeft: arcPos === 'left' ? 0 : `${isA5?'3mm':'4mm'}`, paddingRight: arcPos === 'left' ? `${isA5?'3mm':'4mm'}` : 0, borderRight: arcPos === 'left' ? '1px solid #e5e7eb' : 'none', borderLeft: arcPos === 'left' ? 'none' : '1px solid #e5e7eb', flexDirection: arcPos === 'left' ? 'row-reverse' : 'row' }}>
-                          <span>👤</span><span>بيانات العميل</span>
-                        </div>
-                        <div style={{ display: 'flex', gap: isA5?'3mm':'5mm', flexWrap: 'wrap', flex: 1 }}>
-                          {previewInvoice.customer.name && <span style={{ color: '#6b7280', whiteSpace: 'nowrap' }}>الاسم: <b style={{ color: '#1f2937', marginRight: '1mm', fontWeight: 700 }}>{previewInvoice.customer.name}</b></span>}
-                          {previewInvoice.customer.phone && <span style={{ color: '#6b7280', whiteSpace: 'nowrap' }}>الجوال: <b style={{ color: '#1f2937', marginRight: '1mm', fontWeight: 700 }} dir="ltr">{previewInvoice.customer.phone}</b></span>}
-                          {previewInvoice.customer.address && <span style={{ color: '#6b7280', whiteSpace: 'nowrap' }}>العنوان: <b style={{ color: '#1f2937', marginRight: '1mm', fontWeight: 700 }}>{previewInvoice.customer.address}</b></span>}
-                          {previewInvoice.customer.taxId && <span style={{ color: '#6b7280', whiteSpace: 'nowrap' }}>ر.ضريبي: <b style={{ color: '#1f2937', marginRight: '1mm', fontWeight: 700 }}>{previewInvoice.customer.taxId}</b></span>}
-                        </div>
-                      </div>
-
-                      {/* جدول المنتجات */}
-                      <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, marginTop: isA5?'2mm':'3mm', fontSize: bodyFs, position: 'relative', zIndex: 1 }}>
-                        <thead>
-                          <tr style={{ background: tableColor, color: 'white' }}>
-                            {['#', 'الصنف', 'الكمية', 'سعر الوحدة', 'الخصم', 'ضريبة القيمة', 'الإجمالي'].map((h, idx, arr) => (
-                              <th key={h} style={{
-                                padding: isA5?'2.5mm 2mm':'3.5mm 2mm', textAlign: 'center', fontWeight: 700, fontSize: isA5?'8.5pt':'9.5pt',
-                                borderRadius: idx === 0 ? `0 ${isA5?'2mm':'2.5mm'} 0 0` : idx === arr.length - 1 ? `${isA5?'2mm':'2.5mm'} 0 0 0` : 0
-                              }}>{h}</th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {previewInvoice.items.map((it, i) => {
-                            const gross = it.quantity * it.unitPrice;
-                            const taxVal = Math.max(0, gross - it.discount) * (it.taxRate / 100);
-                            return (
-                              <tr key={i} style={{ borderBottom: '1px solid #f3f4f6' }}>
-                                <td style={{ padding: isA5?'3mm 2mm':'4.5mm 2mm', textAlign: 'center', borderBottom: '1px solid #f3f4f6', fontFamily: 'Courier New', color: '#4b5563' }}>{i + 1}</td>
-                                <td style={{ padding: isA5?'3mm 2mm':'4.5mm 2mm', textAlign: 'right', borderBottom: '1px solid #f3f4f6', fontWeight: 600, color: '#1f2937' }}>
-                                  {it.productName}
-                                  {it.details && <div style={{ color: '#9ca3af', fontSize: isA5?'7pt':'8pt', fontWeight: 'normal', marginTop: '0.5mm' }}>{it.details}</div>}
-                                </td>
-                                <td style={{ padding: isA5?'3mm 2mm':'4.5mm 2mm', textAlign: 'center', borderBottom: '1px solid #f3f4f6', fontFamily: 'Courier New', color: '#4b5563' }}>{it.quantity}</td>
-                                <td style={{ padding: isA5?'3mm 2mm':'4.5mm 2mm', textAlign: 'center', borderBottom: '1px solid #f3f4f6', fontFamily: 'Courier New', color: '#4b5563' }}>{it.unitPrice.toFixed(2)}</td>
-                                <td style={{ padding: isA5?'3mm 2mm':'4.5mm 2mm', textAlign: 'center', borderBottom: '1px solid #f3f4f6', fontFamily: 'Courier New', color: '#4b5563' }}>{it.discount.toFixed(2)}</td>
-                                <td style={{ padding: isA5?'3mm 2mm':'4.5mm 2mm', textAlign: 'center', borderBottom: '1px solid #f3f4f6', fontFamily: 'Courier New', color: '#4b5563' }}>{taxVal.toFixed(2)}</td>
-                                <td style={{ padding: isA5?'3mm 2mm':'4.5mm 2mm', textAlign: 'center', borderBottom: '1px solid #f3f4f6', fontWeight: 900, color: tableColor }}>{it.total.toFixed(2)}</td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-
-                      {/* ملخص + معلومات الدفع */}
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: isA5?'4mm':'6mm', marginTop: isA5?'4mm':'6mm', position: 'relative', zIndex: 1 }}>
-                        <div style={{ background: 'white', border: '1px solid #e5e7eb', borderRadius: isA5?'2mm':'2.5mm', padding: isA5?'3mm':'4mm' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '2mm', color: tableColor, fontWeight: 900, fontSize: isA5?'10pt':'11pt', marginBottom: '2mm', flexDirection: arcPos === 'left' ? 'row-reverse' : 'row' }}>
-                            <span>💳</span><span>معلومات الدفع</span>
-                          </div>
-                          <div style={{ fontSize: bodyFs, color: '#4b5563', padding: '0.8mm 0' }}>طريقة الدفع: <b style={{ color: '#1f2937' }}>{payLabel}</b></div>
-                          {previewInvoice.notes && <div style={{ marginTop: '2mm', fontSize: bodyFs, color: '#4b5563' }}><b style={{ color: tableColor }}>ملاحظة:</b><br/>{previewInvoice.notes}</div>}
-                        </div>
-                        <div style={{ border: '1px solid #e5e7eb', borderRadius: isA5?'2mm':'2.5mm', overflow: 'hidden' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', padding: isA5?'2mm 4mm':'2.5mm 5mm', fontSize: bodyFs, color: '#4b5563', borderBottom: '1px dashed #e5e7eb' }}><span>المجموع الفرعي:</span><b style={{ color: '#1f2937', fontWeight: 800 }}>{previewInvoice.subtotal.toFixed(2)} {cur}</b></div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', padding: isA5?'2mm 4mm':'2.5mm 5mm', fontSize: bodyFs, color: '#4b5563', borderBottom: '1px dashed #e5e7eb' }}><span>إجمالي الضريبة:</span><b style={{ color: '#1f2937', fontWeight: 800 }}>{previewInvoice.totalTax.toFixed(2)} {cur}</b></div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', padding: isA5?'2mm 4mm':'2.5mm 5mm', fontSize: bodyFs, color: '#4b5563' }}><span>إجمالي الخصم:</span><b style={{ color: previewInvoice.totalDiscount > 0 ? '#dc2626' : '#1f2937', fontWeight: 800 }}>{previewInvoice.totalDiscount > 0 ? '-' : ''}{previewInvoice.totalDiscount.toFixed(2)} {cur}</b></div>
-                          <div style={{ background: tableColor, color: 'white', padding: isA5?'3mm 4mm':'4mm 5mm', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontSize: isA5?'11pt':'13pt', fontWeight: 800 }}>الإجمالي:</span>
-                            <span style={{ fontSize: isA5?'13pt':'16pt', fontWeight: 900 }}>{previewInvoice.total.toFixed(2)} {cur}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* الشروط والأحكام */}
-                      {previewInvoice.terms && (
-                        <div style={{ marginTop: isA5?'4mm':'6mm', borderTop: '1px solid #e5e7eb', paddingTop: isA5?'3mm':'4mm', display: 'grid', gridTemplateColumns: 'auto 4px 1fr', gap: isA5?'3mm':'4mm', alignItems: 'center', position: 'relative', zIndex: 1 }}>
-                          <div style={{ fontWeight: 900, color: arcColor, fontSize: isA5?'9pt':'10pt', whiteSpace: 'nowrap' }}>📋 الشروط والأحكام</div>
-                          <div style={{ width: 3, background: arcColor, minHeight: isA5?'6mm':'8mm', borderRadius: 2 }}/>
-                          <div style={{ color: '#6b7280', fontSize: bodyFs, lineHeight: 1.5, textAlign: 'right' }}>{previewInvoice.terms}</div>
-                        </div>
-                      )}
-
-                      {/* الذيل الرفيع */}
-                      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: footH, borderTop: '1px solid #e5e7eb', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', alignItems: 'center', padding: `0 ${pageSidePad}`, fontSize: isA5?'7pt':'8pt', color: '#6b7280' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '2.5mm' }}>
-                          <div style={{ width: isA5?'10mm':'12mm', height: isA5?'10mm':'12mm', flexShrink: 0 }}>
-                            <QRCodeSVG id="preview-qr-svg" value={previewInvoice.invoiceNumber} size={isA5?38:46} level="M"/>
-                          </div>
-                          <div style={{ color: '#9ca3af', fontSize: isA5?'7pt':'7.5pt', lineHeight: 1.3 }}>امسح الرمز للتحقق<br/>من صحة الفاتورة</div>
-                        </div>
-                        <div style={{ textAlign: 'center' }}>
-                          <div><span style={{ color: arcColor, fontSize: isA5?'10pt':'12pt' }}>♥</span> <span style={{ color: footerColor, fontWeight: 700 }}>شكراً لتعاملكم معنا</span></div>
-                          <div style={{ color: '#9ca3af', fontSize: isA5?'7pt':'7.5pt', marginTop: '0.5mm' }}>نتطلع لخدمتكم دائماً</div>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: '2mm', flexDirection: arcPos === 'left' ? 'row' : 'row-reverse' }}>
-                          <div style={{ width: isA5?'7mm':'9mm', height: isA5?'7mm':'9mm', color: tableColor }}>
-                            <svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M3 3h2l2 12h12l2-8H7" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round"/><circle cx="10" cy="20" r="1.5" fill="currentColor"/><circle cx="17" cy="20" r="1.5" fill="currentColor"/></svg>
-                          </div>
-                          <div style={{ color: '#6b7280', fontSize: isA5?'7pt':'8pt', fontWeight: 700, textAlign: arcPos === 'left' ? 'left' : 'right' }}>
-                            <b style={{ display: 'block', color: '#1f2937', fontSize: isA5?'8pt':'9pt' }}>{settings.storeName || 'متجري'}</b>
-                            {settings.storeSubtitle}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
+              {/* المعاينة = HTML الطباعة نفسه (الشعار + الاسم + ألوان المتجر) */}
+              <HtmlPreview
+                ref={pagePreviewRef}
+                html={previewHTML}
+                baseWidthPx={mmToPx(previewPaper === 'A5' ? 148 : 210)}
+                zoom={zoom}
+                captureSelector=".invoice"
+                onContentHeight={setPreviewContentH}
+              />
             </div>
           </div>
         </div>

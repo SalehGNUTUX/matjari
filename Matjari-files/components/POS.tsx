@@ -3,8 +3,10 @@ import {
   ShoppingCart, Plus, Minus, Package, X, Printer, Download,
   RefreshCcw, Star, Search, Trash2, Camera, AlertCircle, Calculator, Info, Edit2, Unlock, Lock
 } from 'lucide-react';
-import { QRCodeSVG } from 'qrcode.react';
+import { HtmlPreview, HtmlPreviewHandle, mmToPx } from './HtmlPreview';
+import { qrSvgDataUrl } from '../src/qr-util';
 import { printOrShare, saveImage } from '../src/capacitor-bridge';
+import { generateReceiptHTML as renderReceiptHTML } from '../src/receipt-renderer';
 import html2canvas from 'html2canvas';
 import { Product, CartItem, Sale, AppSettings, Customer, User as AuthUser, SaleTypeKey, User } from '../types';
 import { Logo } from './Logo';
@@ -126,7 +128,6 @@ export const POS: React.FC<POSProps> = ({
   const [cardType, setCardType]                   = useState('');
   const [cardExpiry, setCardExpiry]               = useState('');
 
-  const receiptRef = useRef<HTMLDivElement>(null);
   const searchRef  = useRef<HTMLInputElement>(null);
 
   const hidePhone = (p?: string) => {
@@ -302,6 +303,15 @@ export const POS: React.FC<POSProps> = ({
     }
   }, [settings.enabledSaleTypes]);
 
+  // ── reset payment-related fields عند فتح checkout (يمنع تذكر آخر قيمة "debt") ──
+  useEffect(() => {
+    if (isCheckoutOpen) {
+      setPaymentMethod('cash');
+      setAmountPaid('');
+      setCheckoutError('');
+    }
+  }, [isCheckoutOpen]);
+
   // ── Cart helpers ───────────────────────────────────────────────────
   // مفتاح السلة: id_saleType — يسمح بنفس المنتج بأسعار مختلفة في السلة
   const makeCartKey = (productId: string, st: SaleTypeKey) => `${productId}_${st}`;
@@ -413,164 +423,21 @@ export const POS: React.FC<POSProps> = ({
     return pendingSale.id;
   };
 
-  const generateReceiptHTML = (qrDataUrl?: string): string => {
-    if (!pendingSale) return '';
-    const size = settings.receiptSize || 'thermal';
-    const isThermal = size === 'thermal' || size === 'thermal58';
-    const is58 = size === 'thermal58';
-    const pageW = is58 ? '58mm' : size === 'thermal' ? '80mm' : size === 'A5' ? '148mm' : '210mm';
-    const contentW = is58 ? '54mm' : size === 'thermal' ? '76mm' : size === 'A5' ? '138mm' : '196mm';
-    const baseFs = is58 ? '9px' : isThermal ? '11px' : size === 'A5' ? '12px' : '13px';
-    const pad = isThermal ? '3mm' : '10mm';
-    const qrSz = is58 ? 64 : isThermal ? 80 : 100;
-    const storeLogo = (settings as any).storeLogo;
-    const logoHTMLLocal = storeLogo
-      ? `<img src="${storeLogo}" style="width:${isThermal?'40px':'70px'};height:${isThermal?'40px':'70px'};object-fit:contain;margin-bottom:4px"/>`
-      : `<svg width="${isThermal?'36':'56'}" height="${isThermal?'36':'56'}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="M32 35V28C32 18 40 10 50 10C60 10 68 18 68 28V35" stroke="#3b82f6" stroke-width="8" stroke-linecap="round" fill="none"/><rect x="15" y="35" width="70" height="55" rx="15" fill="#3b82f6"/><path d="M40 55L50 65L60 55" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
-    const stLabels: Record<string,string> = { retail:'تجزئة', wholesale:'جملة', halfWholesale:'نصف جملة', installment:'تقسيط' };
-    const payLabel = pendingSale.paymentMethod==='cash'?'نقدي':pendingSale.paymentMethod==='card'?'بطاقة بنكية':'دين';
-    const dateStr = new Date(pendingSale.timestamp).toLocaleString('ar-MA');
-
-    // جدول المنتجات — حراري: 3 أعمدة، A4/A5: 5 أعمدة مع نوع البيع والسعر
-    const itemsRows = pendingSale.items.map(item => {
-      const st = stLabels[item.saleType || 'retail'] || 'تجزئة';
-      const tot = (item.price * item.quantity).toFixed(2);
-      return isThermal
-        ? `<tr><td>${truncate(item.name, is58?12:18)}<br><span style="color:#64748b;font-size:${is58?'7px':'8px'}">${st}</span></td><td style="text-align:center">${item.quantity}</td><td style="text-align:left">${tot}</td></tr>`
-        : `<tr><td style="font-weight:700">${item.name}</td><td style="text-align:center"><span style="background:#eff6ff;color:#1d4ed8;border-radius:4px;padding:1px 6px;font-size:10px">${st}</span></td><td style="text-align:center">${item.quantity}</td><td style="text-align:center">${item.price.toFixed(2)}</td><td style="text-align:left;font-weight:700">${tot} ${cur}</td></tr>`;
-    }).join('');
-
-    const tableHTML = isThermal
-      ? `<table><thead><tr><th>الصنف</th><th style="text-align:center">ك</th><th style="text-align:left">المجموع</th></tr></thead><tbody>${itemsRows}</tbody></table>`
-      : `<table><thead><tr><th>الصنف</th><th style="text-align:center">نوع البيع</th><th style="text-align:center">الكمية</th><th style="text-align:center">سعر الوحدة</th><th style="text-align:left">الإجمالي</th></tr></thead><tbody>${itemsRows}</tbody></table>`;
-
-    const qrBlock = qrDataUrl
-      ? `<img src="${qrDataUrl}" width="${qrSz}" height="${qrSz}" style="display:block;margin:0 auto"/>`
-      : `<div style="width:${qrSz}px;height:${qrSz}px;background:#f5f5f5;border:1px solid #ddd;display:flex;align-items:center;justify-content:center;font-size:8px;color:#aaa;margin:0 auto">${pendingSale.id}</div>`;
-
-    const taxLine = settings.taxRate ? `<div class="row"><span>الضريبة (${settings.taxRate}%):</span><span>${(pendingSale.tax||0).toFixed(2)} ${cur}</span></div>` : '';
-    const discountLine = pendingSale.discount > 0 ? `<div class="row"><span>الخصم:</span><span style="color:#dc2626">-${pendingSale.discount.toFixed(2)} ${cur}</span></div>` : '';
-    const changeLine = pendingSale.changeDue > 0 ? `<div class="row"><span class="bold">الباقي للزبون:</span><span style="color:#059669;font-weight:900">${pendingSale.changeDue.toFixed(2)} ${cur}</span></div>` : '';
-    const debtBlock = pendingSale.paymentMethod==='debt' ? `<div class="debt-badge">⚠️ هذه الفاتورة دين — المتبقي: ${(pendingSale.total-pendingSale.amountPaid).toFixed(2)} ${cur}</div>` : '';
-    const pointsBlock = pendingSale.pointsInfo ? `<div style="background:#fef3c7;border:1px dashed #d97706;border-radius:5px;padding:5px;text-align:center;font-size:${isThermal?'8px':'11px'};margin:6px 0">⭐ نقاط الولاء: ${pendingSale.pointsInfo.newTotal.toFixed(3)} (+${pendingSale.pointsInfo.earned.toFixed(3)} جديدة)</div>` : '';
-
-    const thermalBody = `
-  <div style="text-align:center;margin-bottom:6px">
-    ${logoHTMLLocal}
-    <div style="font-size:${is58?'12px':'14px'};font-weight:900;color:#1e3a8a;margin-top:3px">${settings.storeName}</div>
-    ${settings.storeSubtitle?`<div style="font-size:8px;color:#666">${settings.storeSubtitle}</div>`:''}
-  </div>
-  <div style="border-top:2px solid #3b82f6;margin:5px 0"></div>
-  <div class="row"><span class="bold">رقم الفاتورة:</span><span style="font-weight:900">#${pendingSale.id}</span></div>
-  <div class="row"><span class="bold">التاريخ:</span><span>${dateStr}</span></div>
-  <div class="row"><span class="bold">الزبون:</span><span style="font-weight:700">${pendingSale.customerName||'زبون عابر'}</span></div>
-  <div class="row"><span class="bold">البائع:</span><span>${currentUser.name||currentUser.username}</span></div>
-  <div class="divider"></div>
-  ${tableHTML}
-  <div class="divider"></div>
-  ${discountLine}${taxLine}
-  <div style="background:#f0f9ff;border:2px solid #3b82f6;border-radius:6px;padding:6px;text-align:center;margin:6px 0">
-    <div style="font-size:9px;color:#555">الإجمالي النهائي</div>
-    <div style="font-size:${is58?'16px':'20px'};font-weight:900;color:#1e40af">${pendingSale.total.toFixed(2)} ${cur}</div>
-  </div>
-  <div class="row"><span class="bold">المدفوع:</span><span>${pendingSale.amountPaid.toFixed(2)} ${cur}</span></div>
-  ${changeLine}
-  <div class="row"><span class="bold">طريقة الدفع:</span><span>${payLabel}</span></div>
-  ${debtBlock}${pointsBlock}
-  <div style="text-align:center;margin:8px 0">
-    ${qrBlock}
-    <div style="font-size:8px;color:#555;font-family:monospace;margin-top:3px">${pendingSale.id}</div>
-  </div>
-  <div style="border-top:1px dashed #bbb;margin:4px 0"></div>
-  <div style="text-align:center;font-size:8px;color:#666">شكراً لزيارتكم ونتمنى لكم يوماً سعيداً<br>© ${new Date().getFullYear()} ${settings.storeName}</div>`;
-
-    const a4a5Body = `
-  <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #3b82f6;padding-bottom:14px;margin-bottom:14px">
-    <div>
-      ${logoHTMLLocal}
-      <div style="font-size:22px;font-weight:900;color:#1e3a8a;margin-top:6px">${settings.storeName}</div>
-      ${settings.storeSubtitle?`<div style="font-size:11px;color:#666">${settings.storeSubtitle}</div>`:''}
-    </div>
-    <div style="text-align:left">
-      <div style="font-size:${size==='A4'?'30px':'22px'};font-weight:900;color:#3b82f6">فاتورة بيع</div>
-      <div style="font-size:${size==='A4'?'16px':'13px'};font-weight:700;color:#333;margin-top:4px">#${pendingSale.id}</div>
-      <div style="font-size:11px;color:#666;margin-top:2px">${dateStr}</div>
-    </div>
-  </div>
-  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:14px">
-    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px">
-      <div style="color:#64748b;font-size:9px;text-transform:uppercase;letter-spacing:.5px">الزبون</div>
-      <div style="font-weight:900;font-size:13px;margin-top:3px">${pendingSale.customerName||'زبون عابر'}</div>
-    </div>
-    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px">
-      <div style="color:#64748b;font-size:9px;text-transform:uppercase;letter-spacing:.5px">البائع</div>
-      <div style="font-weight:900;font-size:13px;margin-top:3px">${currentUser.name||currentUser.username}</div>
-    </div>
-    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px">
-      <div style="color:#64748b;font-size:9px;text-transform:uppercase;letter-spacing:.5px">طريقة الدفع</div>
-      <div style="font-weight:900;font-size:13px;margin-top:3px">${payLabel}</div>
-    </div>
-  </div>
-  ${tableHTML}
-  <div style="display:flex;justify-content:flex-end;margin-top:16px">
-    <div style="width:${size==='A4'?'280px':'220px'}">
-      ${pendingSale.discount>0?`<div class="row"><span>المجموع الفرعي:</span><span>${pendingSale.subtotal.toFixed(2)} ${cur}</span></div>`:''}
-      ${discountLine}${taxLine}
-      <div style="background:#f0f9ff;border:2px solid #3b82f6;border-radius:8px;padding:10px;text-align:center;margin:8px 0">
-        <div style="font-size:10px;color:#555">الإجمالي النهائي</div>
-        <div style="font-size:${size==='A4'?'28px':'22px'};font-weight:900;color:#1e40af">${pendingSale.total.toFixed(2)} ${cur}</div>
-      </div>
-      <div class="row"><span class="bold">المدفوع:</span><span style="font-weight:700">${pendingSale.amountPaid.toFixed(2)} ${cur}</span></div>
-      ${changeLine}
-    </div>
-  </div>
-  ${debtBlock}${pointsBlock}
-  <div style="border-top:1px solid #e2e8f0;margin-top:20px;padding-top:12px;display:flex;justify-content:space-between;align-items:center">
-    <div style="font-size:10px;color:#666">شكراً لزيارتكم ونتمنى لكم يوماً سعيداً<br>© ${new Date().getFullYear()} ${settings.storeName} — MATJARI POS</div>
-    <div style="text-align:center">
-      ${qrBlock}
-      <div style="font-size:8px;color:#555;font-family:monospace;margin-top:3px">${pendingSale.id}</div>
-    </div>
-  </div>`;
-
-    return `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width">
-<style>
-@font-face{font-family:'UbuntuAr';src:url('./fonts/Ubuntu Arabic Regular.otf') format('opentype')}
-*{margin:0;padding:0;box-sizing:border-box;font-family:'UbuntuAr','Cairo','Segoe UI',sans-serif}
-body{background:#fff;color:#111;font-size:${baseFs};-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.c{width:${contentW};padding:${pad};margin:0 auto}
-.bold{font-weight:700}
-.divider{border-top:1px dashed #bbb;margin:4px 0}
-.row{display:flex;justify-content:space-between;margin:${isThermal?'2px':'5px'} 0;font-size:${isThermal?'10px':baseFs}}
-.debt-badge{background:#fef2f2;border:1px solid #dc2626;border-radius:6px;padding:${isThermal?'4px':'8px'};text-align:center;color:#dc2626;font-weight:700;font-size:${isThermal?'10px':'12px'};margin:${isThermal?'5px':'10px'} 0}
-table{width:100%;border-collapse:collapse;font-size:${isThermal?(is58?'8px':'9px'):'11px'};margin-top:4px}
-th{background:#eff6ff;border-bottom:2px solid #3b82f6;padding:${isThermal?'3px':'7px 8px'};text-align:right;font-weight:700;color:#1e40af}
-td{padding:${isThermal?'3px':'6px 8px'};border-bottom:1px dashed #e5e7eb;vertical-align:middle}
-@media print{@page{size:${pageW} ${isThermal?'auto':'297mm'};margin:${isThermal?'1mm':'8mm'}}body{width:${pageW}}.no-print{display:none}}
-</style></head><body>
-<div class="c">
-${isThermal ? thermalBody : a4a5Body}
-</div>
-<script>setTimeout(()=>{window.print();setTimeout(()=>window.close(),500)},400);</script>
-</body></html>`;
-  };
-
-  // Capture QR code SVG as data URL for embedding in print HTML
-  const captureQRDataUrl = (): string => {
-    try {
-      const svgEl = (document.getElementById('receipt-qr-svg') || receiptRef.current?.querySelector('svg[xmlns]')) as SVGElement | null;
-      if (!svgEl) return '';
-      const serialized = new XMLSerializer().serializeToString(svgEl);
-      const b64 = btoa(unescape(encodeURIComponent(serialized)));
-      return `data:image/svg+xml;base64,${b64}`;
-    } catch { return ''; }
-  };
+  // ── HTML الفاتورة: مصدر واحد للمعاينة + الطباعة + حفظ الصورة ──
+  // المعاينة تعرض هذا الـ HTML نفسه داخل iframe ⇒ المعاينة = المطبوع حرفياً.
+  const [receiptQr, setReceiptQr] = useState('');
+  useEffect(() => { setReceiptQr(pendingSale ? qrSvgDataUrl(generateQRData(), 160) : ''); }, [pendingSale?.id]);
+  const receiptHTML = useMemo(() => pendingSale ? renderReceiptHTML({
+    sale: pendingSale,
+    settings,
+    sellerName: currentUser.name || currentUser.username || '',
+    qrDataUrl: receiptQr,
+  }) : '', [pendingSale, settings, receiptQr, currentUser]);
+  const receiptPreviewRef = useRef<HtmlPreviewHandle>(null);
 
   const printReceipt = async (): Promise<boolean> => {
     if (!pendingSale) return false;
-    const qrUrl = captureQRDataUrl();
-    const html = generateReceiptHTML(qrUrl);
-    const result = await printOrShare(html, pendingSale.id, receiptRef.current || undefined);
+    const result = await printOrShare(receiptHTML, pendingSale.id, receiptPreviewRef.current?.getCaptureElement() || undefined);
     if (!result.success) {
       setLocalError(result.error || 'خطأ في الطباعة');
       return false;
@@ -579,8 +446,9 @@ ${isThermal ? thermalBody : a4a5Body}
   };
 
   const saveReceiptImage = async (): Promise<boolean> => {
-    if (!pendingSale || !receiptRef.current) return false;
-    const canvas = await html2canvas(receiptRef.current, { scale: 3, useCORS: true, backgroundColor: '#ffffff' });
+    const el = receiptPreviewRef.current?.getCaptureElement();
+    if (!pendingSale || !el) return false;
+    const canvas = await html2canvas(el, { scale: 3, useCORS: true, backgroundColor: '#ffffff' });
     const dataUrl = canvas.toDataURL('image/png', 1.0);
     const filename = `فاتورة_${pendingSale.id}.png`;
     await saveImage(dataUrl, filename);
@@ -1142,10 +1010,10 @@ ${isThermal ? thermalBody : a4a5Body}
       {showReceiptPreview && pendingSale && (() => {
         const sz = settings.receiptSize || 'thermal';
         const isTh = sz === 'thermal' || sz === 'thermal58';
-        const stL: Record<string,string> = { retail:'تجزئة', wholesale:'جملة', halfWholesale:'نصف جملة', installment:'تقسيط' };
-        const payL = pendingSale.paymentMethod==='cash'?'نقدي':pendingSale.paymentMethod==='card'?'بطاقة بنكية':'دين';
-        const modalMax = isTh ? 'max-w-sm' : sz==='A5' ? 'max-w-xl' : 'max-w-2xl';
-        const previewW = isTh ? (sz==='thermal58'?'w-52':'w-64') : sz==='A5' ? 'w-full' : 'w-full';
+        const modalMax = isTh ? 'max-w-sm' : sz==='A5' ? 'max-w-xl' : 'max-w-3xl';
+        // عرض الورقة الفعلي (نفس contentW في receipt-renderer) + هامش جسم المعاينة
+        const contentMm = sz==='thermal58' ? 54 : sz==='thermal' ? 76 : sz==='A5' ? 138 : 196;
+        const previewBaseW = mmToPx(contentMm) + 24;
         return (
         <div className="fixed inset-0 bg-black/60 z-[2000] flex items-center justify-center p-3 backdrop-blur-sm" dir={isRTL ? 'rtl' : 'ltr'}>
           <div className={`bg-white rounded-3xl ${modalMax} w-full max-h-[95vh] flex flex-col shadow-2xl overflow-hidden`}>
@@ -1159,116 +1027,9 @@ ${isThermal ? thermalBody : a4a5Body}
             </div>
             {localError && <div className="mx-4 mt-3 p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs flex items-center gap-2"><AlertCircle size={14}/>{localError}</div>}
 
-            {/* Preview body */}
-            <div className="flex-1 overflow-y-auto p-4 bg-gray-50 flex justify-center">
-              <div ref={receiptRef} dir="rtl"
-                className={`bg-white font-cairo text-black rounded-xl shadow border border-gray-100 ${previewW} ${isTh?'p-3 text-[9px]':'p-5 text-[11px]'}`}>
-
-                {/* شعار + اسم المتجر */}
-                {isTh ? (
-                  <div className="text-center mb-2">
-                    {(settings as any).storeLogo
-                      ? <img src={(settings as any).storeLogo} className="w-10 h-10 object-contain mx-auto mb-1"/>
-                      : <svg width="32" height="32" viewBox="0 0 100 100" className="mx-auto mb-1" xmlns="http://www.w3.org/2000/svg"><path d="M32 35V28C32 18 40 10 50 10C60 10 68 18 68 28V35" stroke="#3b82f6" strokeWidth="8" strokeLinecap="round" fill="none"/><rect x="15" y="35" width="70" height="55" rx="15" fill="#3b82f6"/><path d="M40 55L50 65L60 55" stroke="white" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none"/></svg>}
-                    <h1 className="font-black text-blue-900 text-sm leading-tight">{settings.storeName}</h1>
-                    {settings.storeSubtitle && <p className="text-[8px] text-gray-500">{settings.storeSubtitle}</p>}
-                  </div>
-                ) : (
-                  <div className="flex justify-between items-start border-b-2 border-blue-500 pb-3 mb-3">
-                    <div>
-                      {(settings as any).storeLogo
-                        ? <img src={(settings as any).storeLogo} className="w-14 h-14 object-contain mb-1"/>
-                        : <svg width="48" height="48" viewBox="0 0 100 100" className="mb-1" xmlns="http://www.w3.org/2000/svg"><path d="M32 35V28C32 18 40 10 50 10C60 10 68 18 68 28V35" stroke="#3b82f6" strokeWidth="8" strokeLinecap="round" fill="none"/><rect x="15" y="35" width="70" height="55" rx="15" fill="#3b82f6"/><path d="M40 55L50 65L60 55" stroke="white" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none"/></svg>}
-                      <h1 className="font-black text-blue-900 text-xl">{settings.storeName}</h1>
-                      {settings.storeSubtitle && <p className="text-xs text-gray-500">{settings.storeSubtitle}</p>}
-                    </div>
-                    <div className="text-left">
-                      <div className="text-2xl font-black text-blue-500">فاتورة بيع</div>
-                      <div className="font-black text-gray-700 mt-1">#{pendingSale.id}</div>
-                      <div className="text-[10px] text-gray-500 mt-0.5">{new Date(pendingSale.timestamp).toLocaleString('ar-MA')}</div>
-                    </div>
-                  </div>
-                )}
-
-                {/* معلومات البيع */}
-                {isTh ? (
-                  <div className="border-t border-b border-dashed border-gray-300 py-1.5 my-1.5 space-y-0.5">
-                    <div className="flex justify-between"><span className="font-bold">رقم الفاتورة:</span><span className="font-black">#{pendingSale.id}</span></div>
-                    <div className="flex justify-between"><span>التاريخ:</span><span>{new Date(pendingSale.timestamp).toLocaleString('ar-MA')}</span></div>
-                    <div className="flex justify-between"><span>الزبون:</span><span className="font-bold">{pendingSale.customerName||'زبون عابر'}</span></div>
-                    <div className="flex justify-between"><span>البائع:</span><span>{currentUser.name||currentUser.username}</span></div>
-                    <div className="flex justify-between"><span>الدفع:</span><span className="font-bold">{payL}</span></div>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-3 gap-2 mb-3">
-                    {[['الزبون', pendingSale.customerName||'زبون عابر'],['البائع', currentUser.name||currentUser.username],['طريقة الدفع', payL]].map(([label,val])=>(
-                      <div key={label} className="bg-gray-50 border border-gray-200 rounded-lg p-2">
-                        <div className="text-[9px] text-gray-400 uppercase tracking-wide">{label}</div>
-                        <div className="font-black text-xs mt-0.5">{val}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* جدول المنتجات */}
-                <table className={`w-full border-collapse ${isTh?'text-[8px] my-1':'text-[10px] mb-2'}`}>
-                  <thead>
-                    <tr className="bg-blue-50 border-b-2 border-blue-400">
-                      <th className="py-1 px-1 text-right text-blue-700">الصنف</th>
-                      {!isTh && <th className="py-1 px-1 text-center text-blue-700">نوع البيع</th>}
-                      <th className="py-1 px-1 text-center text-blue-700">الكمية</th>
-                      {!isTh && <th className="py-1 px-1 text-center text-blue-700">سعر الوحدة</th>}
-                      <th className="py-1 px-1 text-left text-blue-700">المجموع</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pendingSale.items.map((item, i) => (
-                      <tr key={i} className="border-b border-dashed border-gray-100">
-                        <td className="py-1 px-1 font-bold">
-                          {truncate(item.name, isTh?(sz==='thermal58'?12:16):30)}
-                          {isTh && <div className="text-[7px] text-gray-400">{stL[item.saleType||'retail']||'تجزئة'}</div>}
-                        </td>
-                        {!isTh && <td className="py-1 px-1 text-center"><span className="bg-blue-50 text-blue-700 text-[9px] px-1.5 py-0.5 rounded-full">{stL[item.saleType||'retail']||'تجزئة'}</span></td>}
-                        <td className="py-1 px-1 text-center">{item.quantity}</td>
-                        {!isTh && <td className="py-1 px-1 text-center">{item.price.toFixed(2)}</td>}
-                        <td className="py-1 px-1 text-left font-bold">{(item.price*item.quantity).toFixed(2)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-
-                {/* الإجماليات */}
-                <div className={`border-t-2 border-gray-800 pt-1 space-y-0.5 ${isTh?'text-[9px]':'text-[10px]'} ${!isTh?'flex justify-end':''}`}>
-                  <div className={!isTh?'w-52 space-y-1':''}>
-                    {pendingSale.discount>0 && <div className="flex justify-between text-red-500"><span>خصم:</span><span>-{pendingSale.discount.toFixed(2)} {cur}</span></div>}
-                    {!!settings.taxRate && <div className="flex justify-between text-gray-500"><span>ضريبة ({settings.taxRate}%):</span><span>{(pendingSale.tax||0).toFixed(2)} {cur}</span></div>}
-                    <div className={`bg-blue-50 border border-blue-300 rounded-lg text-center ${isTh?'p-1.5 my-1':'p-2 my-1.5'}`}>
-                      <div className="text-[8px] text-gray-500">الإجمالي النهائي</div>
-                      <div className={`font-black text-blue-800 ${isTh?'text-sm':'text-lg'}`}>{pendingSale.total.toFixed(2)} {cur}</div>
-                    </div>
-                    <div className="flex justify-between"><span className="font-bold">المدفوع:</span><span>{pendingSale.amountPaid.toFixed(2)} {cur}</span></div>
-                    {pendingSale.changeDue>0 && <div className="flex justify-between text-green-600 font-bold"><span>الباقي:</span><span>{pendingSale.changeDue.toFixed(2)} {cur}</span></div>}
-                  </div>
-                </div>
-
-                {pendingSale.paymentMethod==='debt' && (
-                  <div className="mt-1.5 bg-red-50 border border-red-300 rounded-lg p-1.5 text-[8px] text-center text-red-700 font-black">
-                    ⚠️ دين — المتبقي: {(pendingSale.total-pendingSale.amountPaid).toFixed(2)} {cur}
-                  </div>
-                )}
-                {pendingSale.pointsInfo && (
-                  <div className="mt-1 bg-yellow-50 border border-dashed border-yellow-300 rounded-lg p-1.5 text-[8px] text-center">
-                    ⭐ نقاط الولاء: {pendingSale.pointsInfo.newTotal.toFixed(3)} (+{pendingSale.pointsInfo.earned.toFixed(3)} جديدة)
-                  </div>
-                )}
-
-                {/* QR — مركزي في الأسفل */}
-                <div className="mt-3 text-center">
-                  <QRCodeSVG id="receipt-qr-svg" value={generateQRData()} size={isTh?64:90} level="H" includeMargin />
-                  <p className="text-[7px] text-gray-400 mt-0.5 font-mono">{pendingSale.id}</p>
-                  <p className={`text-gray-400 ${isTh?'text-[7px]':'text-[9px]'}`}>شكراً لزيارتكم • {settings.storeName}</p>
-                </div>
-              </div>
+            {/* Preview body — نفس HTML الطباعة */}
+            <div className="flex-1 overflow-y-auto p-2 bg-gray-100">
+              <HtmlPreview ref={receiptPreviewRef} html={receiptHTML} baseWidthPx={previewBaseW} captureSelector=".c" />
             </div>
 
             {/* أزرار الإجراء */}

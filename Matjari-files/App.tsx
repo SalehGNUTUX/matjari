@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Layout, POS, Inventory, Dashboard, Customers, Settings, Suppliers, Login, SearchHub, Debts, Zakat, InvoiceEditor } from './components';
+import { Layout, POS, Inventory, Dashboard, Customers, Settings, Suppliers, Login, SearchHub, Debts, Zakat, InvoiceEditor, TrialBanner, LicenseActivation, PrintFrame } from './components';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { computeLicenseState, isBlocked, isCommercial, getInstallDate } from './src/edition-guard';
+import { checkAndUpdateLastSeen } from './src/anti-tamper';
 import { ReprintModal } from './components/ReprintModal';
 import { Product, Sale, Customer, AppSettings, Language, Supplier, User, CartItem, Debt, ZakatRecord, EmployeeSession, ZakatMadhab, SupplierInvoice, SupplierDebt, CustomInvoice } from './types';
 import { translations } from './i18n';
@@ -99,6 +101,30 @@ const App: React.FC = () => {
   const [reprintSale, setReprintSale] = useState<Sale | null>(null);
   const [showExitDialog, setShowExitDialog] = useState(false);
   const [editorInitialSaleId, setEditorInitialSaleId] = useState<string | null>(null);
+  const [licenseModalOpen, setLicenseModalOpen] = useState(false);
+  const [tamperBlocked, setTamperBlocked] = useState<string | null>(null);
+  const [printContent, setPrintContent] = useState<{ html: string; title: string } | null>(null);
+
+  // global hook: عرض modal الطباعة الداخلي (يُستدعى من capacitor-bridge)
+  useEffect(() => {
+    (window as any).__matjariShowPrintModal = (html: string, saleId: string) => {
+      setPrintContent({ html, title: `فاتورة ${saleId}` });
+    };
+    return () => { delete (window as any).__matjariShowPrintModal; };
+  }, []);
+
+  // Anti-tamper check عند الإقلاع
+  useEffect(() => {
+    checkAndUpdateLastSeen().then(res => {
+      if (!res.ok) setTamperBlocked(res.reason || 'اكتُشف تلاعب');
+    });
+  }, []);
+
+  // license state — يُعاد حسابه عند تغيُّر sales أو customInvoices
+  const licenseState = React.useMemo(() => {
+    const invoicesCount = (sales?.length || 0) + (customInvoices?.length || 0);
+    return computeLicenseState(invoicesCount);
+  }, [sales, customInvoices]);
 
   // global hook: send sale to invoice editor
   useEffect(() => {
@@ -475,6 +501,60 @@ const App: React.FC = () => {
     </div>
   );
 
+  // شاشة تجميد — اكتُشف تلاعب
+  if (tamperBlocked) {
+    return (
+      <div dir="rtl" className="fixed inset-0 bg-red-50 flex items-center justify-center p-6">
+        <div className="bg-white rounded-3xl shadow-2xl p-8 max-w-md text-center space-y-4 border-2 border-red-300">
+          <div className="text-6xl">⛔</div>
+          <h1 className="text-2xl font-black text-red-600">تم تجميد التطبيق</h1>
+          <p className="text-sm text-gray-600">{tamperBlocked}</p>
+          <p className="text-xs text-gray-500">للمساعدة: تواصل مع الدعم الفني</p>
+        </div>
+      </div>
+    );
+  }
+
+  // شاشة تجاوز الحد / انتهاء المدة في النسخة التجارية
+  if (isCommercial() && isBlocked(licenseState)) {
+    const isExp = licenseState.status === 'expired';
+    return (
+      <div dir="rtl" className="fixed inset-0 bg-gradient-to-br from-red-50 to-orange-50 flex items-center justify-center p-6">
+        <div className="bg-white rounded-3xl shadow-2xl p-8 max-w-md text-center space-y-5">
+          <div className="text-6xl">{isExp ? '⏰' : '📊'}</div>
+          <h1 className="text-2xl font-black text-gray-800">
+            {isExp ? 'انتهت الفترة التجريبية' : 'تجاوزت سقف الفواتير'}
+          </h1>
+          <p className="text-sm text-gray-600">
+            {isExp
+              ? `استمتعت بالنسخة التجريبية لمدة ${getInstallDate() ? Math.floor((Date.now() - getInstallDate().getTime()) / 86400000) : 14} يوم.`
+              : `وصلت إلى ${licenseState.trialInvoicesUsed} فاتورة من سقف التجريب.`}
+          </p>
+          <p className="text-base font-bold text-gray-800">
+            لمواصلة العمل، فعّل الترخيص الكامل (500 درهم — مدى الحياة).
+          </p>
+          <div className="flex flex-col gap-2 pt-3">
+            <button onClick={() => setLicenseModalOpen(true)}
+              className="bg-primary hover:bg-primary/90 text-white py-3 rounded-xl font-black flex items-center justify-center gap-2">
+              🔑 لديّ مفتاح — تفعيل
+            </button>
+            <a href="https://github.com/SalehGNUTUX/Matjari-CV" target="_blank" rel="noreferrer"
+              className="bg-orange-500 hover:bg-orange-600 text-white py-3 rounded-xl font-black flex items-center justify-center gap-2 no-underline">
+              🛒 شراء الترخيص
+            </a>
+            <p className="text-[10px] text-gray-400 pt-2">
+              النسخة الحرة (FOSS) متاحة مجاناً على{' '}
+              <a href="https://github.com/SalehGNUTUX/matjari" className="text-primary underline">GitHub</a>
+            </p>
+          </div>
+        </div>
+        {licenseModalOpen && (
+          <LicenseActivation open={licenseModalOpen} onClose={() => setLicenseModalOpen(false)} onActivated={() => setLicenseModalOpen(false)}/>
+        )}
+      </div>
+    );
+  }
+
   if (!currentUser) {
     return (
       <>
@@ -487,6 +567,8 @@ const App: React.FC = () => {
 
   return (
     <ErrorBoundary>
+    <TrialBanner state={licenseState} onActivate={() => setLicenseModalOpen(true)} />
+    <LicenseActivation open={licenseModalOpen} onClose={() => setLicenseModalOpen(false)} onActivated={() => setLicenseModalOpen(false)} />
     <Layout activeTab={activeTab} setActiveTab={setActiveTab} settings={settings} currentUser={currentUser} t={t}>
       {/* Sale saving overlay */}
       {isSavingSale && (
@@ -613,6 +695,15 @@ const App: React.FC = () => {
     )}
     {/* ═══ EXIT CONFIRMATION DIALOG ═══ */}
     {showExitDialog && <ExitDialog />}
+
+    {/* ═══ PRINT MODAL (داخلي — iframe) ═══ */}
+    {printContent && (
+      <PrintFrame
+        html={printContent.html}
+        title={printContent.title}
+        onClose={() => setPrintContent(null)}
+      />
+    )}
 
     </ErrorBoundary>
   );

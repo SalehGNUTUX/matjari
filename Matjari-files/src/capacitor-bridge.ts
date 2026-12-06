@@ -19,86 +19,83 @@ export const printOrShare = async (
 ): Promise<{ success: boolean; error?: string }> => {
 
   // ── Electron / AppImage ───────────────────────────────────────
-  if (isElectron()) {
-    try {
-      const r = await (window as any).electronAPI.printInvoice(htmlContent);
-      return r;
-    } catch (e: any) {
-      return { success: false, error: e.message };
-    }
-  }
+  // v2.9.7 (fix-9): تم حذف electronAPI.printInvoice لأنه كان يفتح
+  // المتصفح الخارجي. الآن Electron يستخدم نفس مسار Web (PrintFrame
+  // داخلي في-التطبيق).
 
-  // ── Android — convert receipt DOM to PNG then share ──────────
-  // Sharing as PNG allows printer apps, WhatsApp, Drive, etc.
+  // ── Android — Fix v2.9.7 (revised) ────────────────────────────
+  // Browser.open كان ينهار في v2.9.6. الرجوع لـ Share مع PNG/HTML
+  // مع توصية للمستخدم باستخدام "Default Print Service" من قائمة Share.
   if (isNativeAndroid()) {
     try {
-      const { Filesystem, Directory } = await import('@capacitor/filesystem');
+      const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
       const { Share } = await import('@capacitor/share');
 
+      // محاولة PNG أولاً (أفضل للمشاركة)
       let imageBase64: string | null = null;
-
       if (receiptElement) {
         try {
           const html2canvas = (await import('html2canvas')).default;
+          // العنصر قد يكون داخل iframe المعاينة (نفس HTML الطباعة) — نلتقطه بعرضه الحقيقي
+          // بدل 320px ثابتة كانت تقصّ فواتير A4/A5.
+          const doc = receiptElement.ownerDocument || document;
+          const win = doc.defaultView || window;
+          const w = receiptElement.scrollWidth || 320;
           const canvas = await html2canvas(receiptElement, {
-            scale: 4,
-            useCORS: true,
-            backgroundColor: '#ffffff',
-            width: 320,
-            windowWidth: 320,
-            scrollX: 0,
-            scrollY: -window.scrollY,
-            imageTimeout: 5000,
-            allowTaint: true,
+            scale: w > 400 ? 2 : 4, useCORS: true, backgroundColor: '#ffffff',
+            windowWidth: doc.documentElement.scrollWidth || w, scrollX: 0,
+            scrollY: -(win.scrollY || 0), imageTimeout: 5000, allowTaint: true,
           });
-          // Remove 'data:image/png;base64,' prefix
           imageBase64 = canvas.toDataURL('image/png', 1.0).split(',')[1];
         } catch {}
       }
 
       if (imageBase64) {
-        const filename = `فاتورة_${saleId}.png`;
-        await Filesystem.writeFile({
-          path: filename,
-          data: imageBase64,
-          directory: Directory.Cache,
-        });
-        const { uri } = await Filesystem.getUri({
-          path: filename,
-          directory: Directory.Cache,
-        });
+        const safeName = `invoice-${saleId}.png`.replace(/[^a-zA-Z0-9._-]/g, '_');
+        let dir: any = Directory.Documents;
+        try {
+          await Filesystem.writeFile({ path: safeName, data: imageBase64, directory: dir });
+        } catch {
+          dir = Directory.Cache;
+          await Filesystem.writeFile({ path: safeName, data: imageBase64, directory: dir });
+        }
+        const { uri } = await Filesystem.getUri({ path: safeName, directory: dir });
         await Share.share({
-          title: `فاتورة ${saleId}`,
-          text: `فاتورة متجري — ${saleId}`,
+          title: safeName,
+          text: `Matjari Invoice ${saleId}`,
           url: uri,
-          // dialogTitle يظهر نص التوجيه في قائمة Share
-          dialogTitle: '🖨 اختر: تطبيق الطباعة أو معرض الصور أو مشاركة',
+          dialogTitle: `🖨 ${safeName}`,
         });
         return { success: true };
       }
 
-      // Fallback: share HTML — استخدام PDF viewer / مكتبي إذا كان متاحاً
-      const { Encoding } = await import('@capacitor/filesystem');
-      const fname2 = `فاتورة_${saleId}.html`;
+      // Fallback HTML
+      const fname2 = `invoice-${saleId}.html`.replace(/[^a-zA-Z0-9._-]/g, '_');
       await Filesystem.writeFile({
         path: fname2, data: htmlContent,
         directory: Directory.Cache, encoding: Encoding.UTF8,
       });
       const { uri: uri2 } = await Filesystem.getUri({ path: fname2, directory: Directory.Cache });
       await Share.share({
-        title: `فاتورة ${saleId}`,
-        text: `فاتورة متجري — ${saleId}`,
+        title: fname2,
         url: uri2,
-        dialogTitle: '🖨 اختر تطبيق الطباعة أو المستندات',
+        dialogTitle: `🖨 ${fname2}`,
       });
       return { success: true };
-
     } catch (e: any) {
-      return webBlobPrint(htmlContent, saleId);
+      return { success: false, error: e.message };
     }
   }
 
-  // ── Web / PWA fallback ────────────────────────────────────────
+  // ── Web / Electron — استخدام PrintFrame داخلي بدلاً من window.open ─
+  // يتطلب أن يكون التطبيق سجّل window.__matjariShowPrintModal (في App.tsx)
+  const showPrintModal = (window as any).__matjariShowPrintModal;
+  if (typeof showPrintModal === 'function') {
+    showPrintModal(htmlContent, saleId);
+    return { success: true };
+  }
+
+  // Fallback أخير لـ Web: blob URL في تبويب جديد
   return webBlobPrint(htmlContent, saleId);
 };
 
@@ -123,6 +120,16 @@ function webBlobPrint(
 // ─────────────────────────────────────────────────────────────────
 // SAVE IMAGE
 // ─────────────────────────────────────────────────────────────────
+// تنظيف اسم الملف إلى ASCII-only لتجنّب فقدان الاسم عبر Android Share
+const sanitizeFilename = (filename: string): string => {
+  // استبدال الأحرف غير ASCII بـ underscore + الإبقاء على ASCII + الرقم/الحرف العربي يُحوَّل
+  return filename
+    .replace(/[؀-ۿݐ-ݿ]+/g, 'invoice')  // أحرف عربية → "invoice"
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '');
+};
+
 export const saveImage = async (
   dataUrl: string,
   filename: string
@@ -132,21 +139,21 @@ export const saveImage = async (
       const { Filesystem, Directory } = await import('@capacitor/filesystem');
       const { Share } = await import('@capacitor/share');
       const base64 = dataUrl.split(',')[1];
-      // Write to cache (always writable, no permission needed)
-      await Filesystem.writeFile({
-        path: filename,
-        data: base64,
-        directory: Directory.Cache,
-      });
-      const { uri } = await Filesystem.getUri({
-        path: filename,
-        directory: Directory.Cache,
-      });
+      const safeName = sanitizeFilename(filename);
+      // محاولة Documents directory أولاً (الاسم يُحفظ كما هو)
+      let usedDirectory: any = Directory.Documents;
+      try {
+        await Filesystem.writeFile({ path: safeName, data: base64, directory: usedDirectory });
+      } catch {
+        usedDirectory = Directory.Cache;
+        await Filesystem.writeFile({ path: safeName, data: base64, directory: usedDirectory });
+      }
+      const { uri } = await Filesystem.getUri({ path: safeName, directory: usedDirectory });
       await Share.share({
-        title: filename,
-        text: filename,
+        title: safeName,
+        text: safeName,
         url: uri,
-        dialogTitle: '🖼 حفظ الصورة — اختر معرض الصور أو التخزين',
+        dialogTitle: `🖼 حفظ ${safeName}`,
       } as any);
       return { success: true };
     } catch { /* fallback */ }

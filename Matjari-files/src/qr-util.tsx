@@ -1,0 +1,27 @@
+/**
+ * توليد رمز QR كـ data URL (SVG) بدون الحاجة لعنصر ظاهر في الصفحة.
+ * يُستدعى من useEffect أو من معالج حدث — ليس أثناء render.
+ */
+import React from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
+import { QRCodeSVG } from 'qrcode.react';
+
+export const qrSvgDataUrl = (
+  value: string,
+  size = 128,
+  level: 'L' | 'M' | 'Q' | 'H' = 'H',
+  includeMargin = true,
+): string => {
+  if (!value) return '';
+  try {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    flushSync(() => root.render(<QRCodeSVG value={value} size={size} level={level} includeMargin={includeMargin} />));
+    const svg = host.innerHTML;
+    root.unmount();
+    return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
+  } catch {
+    return '';
+  }
+};

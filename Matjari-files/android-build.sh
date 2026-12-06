@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# ===== سكريبت بناء APK الأندرويد — متجري v2.9.6 =====
+# ===== سكريبت بناء APK الأندرويد — متجري v2.9.7 =====
 # الاستخدام: ./android-build.sh [release]
 set -e
 
-VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "2.9.6")
+VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "2.9.7")
 
 echo "🔨 بناء Matjari APK v${VERSION}..."
 

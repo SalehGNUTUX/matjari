@@ -10,6 +10,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { Html5QrcodeScanner } from 'html5-qrcode';
 import { Product, Supplier, AppSettings, User } from '../types';
 import { printOrShare } from '../src/capacitor-bridge';
+import { getWatermarkHTML } from '../src/watermark';
 
 interface InventoryProps {
   products: Product[];
@@ -96,6 +97,7 @@ export const Inventory: React.FC<InventoryProps> = ({
   @media screen { body { background:#eee; padding:10mm; } .label { background:#fff; box-shadow:0 2px 8px rgba(0,0,0,0.1); margin-bottom:5mm; } }
 </style></head>
 <body>
+  ${getWatermarkHTML(0)}
   <div class="label">
     <div class="qr-col">
       ${qrDataUrl ? `<img src="${qrDataUrl}" alt="QR"/>` : `<div style="width:17mm;height:17mm;background:#eee;display:flex;align-items:center;justify-content:center;font-size:6pt">${esc(code)}</div>`}

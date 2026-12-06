@@ -1,6 +1,6 @@
 {
   "name": "matjari-pos",
-  "version": "2.9.6",
+  "version": "2.9.7",
   "description": "نظام إدارة المبيعات الذكي - Smart POS for Small Business",
   "main": "main.js",
   "author": {
@@ -20,19 +20,21 @@
     "preview": "vite preview",
     "electron:start": "electron .",
     "electron:dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
+    "_comment_editions": "=== Build Editions ===",
+    "build:foss": "VITE_EDITION=foss vite build",
+    "build:commercial": "VITE_EDITION=commercial vite build",
     "_comment_linux": "=== Linux AppImage ===",
     "package:linux": "npm run build:web && electron-builder --linux AppImage",
     "package:linux:deb": "npm run build:web && electron-builder --linux deb",
     "package:linux:rpm": "npm run build:web && electron-builder --linux rpm",
-    "_comment_win": "=== Windows ===",
-    "package:win": "npm run build:web && electron-builder --win nsis",
-    "package:win:portable": "npm run build:web && electron-builder --win portable",
+    "package:linux:foss": "npm run build:foss && electron-builder --linux AppImage",
+    "package:linux:commercial": "npm run build:commercial && electron-builder --linux AppImage",
     "_comment_android": "=== Android APK ===",
     "android:build": "npm run build:web && npx cap sync android && npx cap build android",
     "android:open": "npm run build:web && npx cap sync android && npx cap open android",
     "android:run": "npm run build:web && npx cap sync android && npx cap run android",
     "_comment_all": "=== All platforms ===",
-    "package:all": "npm run build:web && electron-builder --linux AppImage --win portable",
+    "package:all": "npm run build:web && electron-builder --linux AppImage",
     "clean": "rimraf dist dist_electron android/app/src/main/assets/public",
     "generate-icons": "node scripts/generate-android-icons.js",
     "patch-android": "node scripts/patch-android-manifest.js"
@@ -75,7 +77,7 @@
   "build": {
     "appId": "com.matjari.pos",
     "productName": "Matjari",
-    "copyright": "Copyright © 2024 Saleh GNUTUX - GPL-3.0",
+    "copyright": "Copyright © 2026 Saleh GNUTUX - GPL-3.0",
     "directories": {
       "output": "dist_electron",
       "buildResources": "public"
@@ -85,7 +87,6 @@
       "main.js",
       "preload.js",
       "public/icon.png",
-      "public/icon.ico",
       "public/icon.icns",
       "public/fonts/**/*"
     ],
@@ -123,37 +124,8 @@
       },
       "artifactName": "Matjari-${version}-${arch}.${ext}"
     },
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64",
-            "ia32"
-          ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "icon": "public/icon.ico",
-      "verifyUpdateCodeSignature": false
-    },
     "appImage": {
       "artifactName": "Matjari-${version}-${arch}.AppImage"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "shortcutName": "Matjari POS",
-      "artifactName": "Matjari-${version}-Setup.${ext}"
-    },
-    "portable": {
-      "artifactName": "Matjari-${version}-Portable.exe",
-      "requestExecutionLevel": "user"
     }
   }
 }

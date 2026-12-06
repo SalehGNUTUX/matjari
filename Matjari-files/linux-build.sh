@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# ===== سكريبت بناء AppImage لينكس — متجري v2.9.6 =====
+# ===== سكريبت بناء AppImage لينكس — متجري v2.9.7 =====
 set -e
 
-VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "2.9.6")
+VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "2.9.7")
 
 echo "🐧 بناء Matjari AppImage v${VERSION}..."
 
