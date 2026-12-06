@@ -103,6 +103,34 @@ When `settings.allowCartPriceEdit` is `true` and `currentUser.role === 'admin'`,
 - **Mirror:** every `storeSet` also writes localStorage, and `initStore` rewrites the whole mirror from the doc at boot ⇒ downgrading to 2.9.7 loses nothing. (Drop the mirror once sync is stable; it keeps the ~5 MB localStorage limit.)
 - **UI:** `components/StorageSection.tsx` in Settings (before the maintenance zone): storage type, migration date, download pre-migration backup, rollback (admin password).
 - **Tests:** a node harness (fake-indexeddb) over `fixtures/*.json` + a synthetic set (3000 sales, duplicate/missing ids, large images), and a Playwright run of the real app (migrate → login → edit → close → wipe localStorage → reopen). Rebuild them from this description if needed; they are not committed.
+- **Device-only settings** (`DEVICE_SETTINGS`: language, interfaceLanguage, autoDetectLanguage, theme, receiptSize, printerConfig, enableCamera, enableHIDScanner) are kept in `localStorage['matjari_device_settings']`, never written to the doc; `readSettings()` overlays them. A doc value is only a fallback.
+- The remote observer also rewrites the localStorage mirror for every changed key (no logged-in user needed). `onAnyChange(fn)` fires on any local or remote data change; `snapshotStore()` returns a full export-format snapshot (also used by manual export in Settings/Dashboard, which used to drop `customInvoices`).
+
+### LAN sync (phase 2)
+- `sync-relay.js` (CommonJS, uses `ws`): blind relay. Clients send `{t:'join', room}` then binary frames, which are forwarded to the other sockets in the room. It also serves `dist/` over HTTP so LAN browsers open `http://IP:47800/`. Started from Electron via IPC (`sync-hub-start/stop/status` in `main.js`, exposed in `preload.js`), or standalone with `node sync-relay.js [port] [staticDir]`.
+- `src/sync/lan-sync.ts`: the engine.
+  - **Encryption:** AES-128-GCM via `@noble/ciphers`, pure JS because `crypto.subtle` is missing on `http://IP`. Room = sha256 fingerprint of the key.
+  - **Messages:** SV / SV_REPLY / UPDATE / PRESENCE. Doc updates whose origin is not `SYNC_ORIGIN` are broadcast.
+  - **Reconnect:** backoff from 1 s to 30 s.
+  - **Config:** `localStorage['matjari_sync']` holds `{role:'hub'|'member', key(base32 Crockford, 26 chars), hosts, port, groupName}`. The device id/name are in `matjari_device_id` / `matjari_device_name`.
+  - **Pairing string:** `MATJARI-SYNC|1|KEY|host:port,…|groupName` (QR or paste), or address + key typed manually.
+- **Join = replace, never merge.** Merging a fresh device's default records/settings into a store could override real data (Y.Map conflicts resolve by clientID, not time).
+  1. `prepareJoin()` takes a `pre-join` backup, sets `matjari_join_pending` and clears the doc.
+  2. On reload, `initStore` returns `joinPending`, and `index.tsx` renders `components/JoinScreen.tsx` instead of `<App/>`.
+  3. That screen waits for meta `schemaVersion` from the hub, then calls `finishJoin()` and reloads. Cancel calls `cancelJoin()`, which restores the pre-join backup.
+- **UI:** `components/SyncSection.tsx` in Settings. Creating a group (Electron only) and joining (QR scan via `BarcodeScanner`, or manual) both require the admin password.
+- **Android:** `capacitor.config.ts` has `server.cleartext: true`, and `patch-android-manifest.js` adds `usesCleartextTraffic`, needed for `ws://` on the LAN.
+- **Vite dev gotcha:** after editing a module while dev is running, `import('/src/...')` from a test can return a *different* instance than the app's (because of the HMR `?t=` URL). Restart Vite before Playwright tests that import store/sync modules.
+
+### Auto backups
+`src/backup/auto-backup.ts` + `components/BackupSection.tsx`. Each device keeps its own copies.
+- **Storage:** IndexedDB DB `matjari-auto-backups`. A file copy goes to Electron `userData/backups` (IPC `backup-write/delete/dir/open-dir`, filename-guarded) or Android `Documents/Matjari/backups`.
+- **Policy:** in `localStorage['matjari_backup_policy']`. Schedule is `change` (8 s quiet, max 60 s wait; skipped if the content hash is unchanged), `hourly`, `daily` or `off`.
+- **Retention and trash:**
+  - Retention is a week, month or year. Older backups go to the trash; a backup restored from the trash restarts its retention.
+  - Thinning: auto backups older than 24 h keep only the last one per day.
+  - The trash keeps backups for 7, 30 or 90 days, then purges them.
+- **Restore:** writes a `pre-restore` backup first. With sync on, the restore propagates to the group.
 
 ## v2.9.7 Additions
 
