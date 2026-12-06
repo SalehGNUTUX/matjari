@@ -37,6 +37,19 @@ const SCHEMA_VERSION = 1;
 export const LOCAL_ORIGIN = Symbol('matjari-local');
 
 type Entry = { v: any; o: number };
+
+/**
+ * إعدادات خاصة بالجهاز — لا تُزامَن (هاتف بورق 58mm وحاسوب بـ A4، لغة/مظهر كل جهاز...).
+ * تُحفظ في localStorage (matjari_device_settings). القيمة الموجودة في Y.Doc
+ * (من قبل هذه الميزة أو من جهاز آخر) تُستعمل فقط كقيمة أولية إن لم يكن للجهاز قيمته.
+ */
+export const DEVICE_SETTINGS = [
+  'language', 'interfaceLanguage', 'autoDetectLanguage', 'theme',
+  'receiptSize', 'printerConfig', 'enableCamera', 'enableHIDScanner',
+] as const;
+const DEVICE_SETTINGS_KEY = 'matjari_device_settings';
+const JOIN_PENDING_KEY = 'matjari_join_pending';
+const isDeviceSetting = (k: string) => (DEVICE_SETTINGS as readonly string[]).includes(k);
 export type StoreMode = 'yjs' | 'legacy';
 
 export interface StoreInfo {
@@ -46,6 +59,8 @@ export interface StoreInfo {
   /** سبب العمل بوضع legacy إن فشل الترحيل */
   error?: string;
   hasBackup: boolean;
+  /** الجهاز ينضمّ لمجموعة مزامنة: المستند فارغ وينتظر بيانات المجموعة */
+  joinPending?: boolean;
 }
 
 let doc: Y.Doc | null = null;
@@ -104,9 +119,11 @@ const readCollection = (key: CollectionKey): any[] => {
 
 const readSettings = (): any => {
   const m = ymap('settings');
-  if (m.size === 0) return undefined;
+  const dev = lsRead(DEVICE_SETTINGS_KEY) || {};
+  if (m.size === 0 && Object.keys(dev).length === 0) return undefined;
   const out: any = {};
   m.forEach((v, k) => { out[k] = v; });
+  Object.entries(dev).forEach(([k, v]) => { if (isDeviceSetting(k)) out[k] = v; });
   return out;
 };
 
@@ -170,8 +187,13 @@ const writeCollection = (key: CollectionKey, arr: any[]) => {
 const writeSettings = (obj: any) => {
   const m = ymap('settings');
   const src = obj || {};
-  m.forEach((_v, k) => { if (!(k in src)) m.delete(k); });
+  // إعدادات الجهاز ⇒ localStorage فقط
+  const dev: any = {};
+  DEVICE_SETTINGS.forEach(k => { if (src[k] !== undefined) dev[k] = src[k]; });
+  if (!sameJSON(lsRead(DEVICE_SETTINGS_KEY) || {}, dev)) lsWrite(DEVICE_SETTINGS_KEY, dev);
+  m.forEach((_v, k) => { if (!(k in src) && !isDeviceSetting(k)) m.delete(k); });
   Object.entries(src).forEach(([k, v]) => {
+    if (isDeviceSetting(k)) return;
     if (v === undefined) { if (m.has(k)) m.delete(k); return; }
     const cur = m.get(k);
     if (cur === v || sameJSON(cur, v)) return;
@@ -294,7 +316,12 @@ const attachRemoteObserver = () => {
       const name = (['settings', ...COLLECTIONS] as StoreKey[]).find(k => doc!.share.get(k) === type);
       if (name) changed.add(name);
     });
-    changed.forEach(k => { refCache.delete(k); remoteListeners.forEach(fn => fn(k)); });
+    changed.forEach(k => {
+      refCache.delete(k);
+      // المرآة تبقى مطابقة حتى دون مستخدم مسجّل الدخول
+      lsWrite(k, k === 'settings' ? readSettings() : readCollection(k));
+      remoteListeners.forEach(fn => fn(k));
+    });
   });
 };
 
@@ -303,6 +330,13 @@ const attachRemoteObserver = () => {
  * لا يرمي أخطاء: عند أي فشل يعمل التطبيق بوضع legacy (localStorage) كما في 2.9.7.
  */
 export const initStore = async (): Promise<StoreInfo> => {
+  // أول إقلاع بعد هذه الميزة: نسخ إعدادات الجهاز الحالية لمكانها الخاص
+  if (lsRead(DEVICE_SETTINGS_KEY) === undefined) {
+    const cur = lsRead('settings') || {};
+    const dev: any = {};
+    DEVICE_SETTINGS.forEach(k => { if (cur[k] !== undefined) dev[k] = cur[k]; });
+    lsWrite(DEVICE_SETTINGS_KEY, dev);
+  }
   if (typeof indexedDB === 'undefined') {
     info = { mode: 'legacy', hasBackup: false, error: 'IndexedDB غير متاح' };
     return info;
@@ -312,6 +346,17 @@ export const initStore = async (): Promise<StoreInfo> => {
     persistence = new IndexeddbPersistence(DOC_NAME, doc);
     await persistence.whenSynced;
     const meta = ymap('meta');
+
+    if (localStorage.getItem(JOIN_PENDING_KEY)) {
+      // انضمام لمجموعة: لا ترحيل من localStorage — المستند يُملأ من المجموعة
+      if (meta.get('schemaVersion')) {
+        localStorage.removeItem(JOIN_PENDING_KEY); // وصلت البيانات سابقاً
+      } else {
+        attachRemoteObserver();
+        info = { mode: 'yjs', hasBackup: !!(await getMigrationBackup()), joinPending: true };
+        return info;
+      }
+    }
 
     if (!meta.get('schemaVersion')) {
       // أول تشغيل لـ 2.9.8: نسخة احتياطية ثم ترحيل ثم تحقق
@@ -361,6 +406,52 @@ export const restoreMigrationBackup = async (): Promise<boolean> => {
     await storeFlush();
   }
   return true;
+};
+
+// ─── الانضمام لمجموعة مزامنة ──────────────────────────────────
+/**
+ * يحضّر هذا الجهاز للانضمام: نسخة احتياطية كاملة لبياناته الحالية، ثم مستند فارغ
+ * (لا دمج مع بيانات افتراضية قد تطغى على بيانات المجموعة). بعده: إعادة تحميل.
+ */
+export const prepareJoin = async (): Promise<void> => {
+  const snap: Record<string, any> = { timestamp: new Date().toISOString(), source: 'pre-join' };
+  (['settings', ...COLLECTIONS] as StoreKey[]).forEach(k => {
+    const v = info.mode === 'yjs' && doc ? storeGet<any>(k, undefined as any) : lsRead(k);
+    if (v !== undefined) snap[k] = v;
+  });
+  await saveBackup('pre-join', snap);
+  localStorage.setItem(JOIN_PENDING_KEY, String(Date.now()));
+  if (persistence) await persistence.clearData();
+  persistence = null;
+};
+
+/** وصلت بيانات المجموعة؟ (المستند يحمل schemaVersion من الجهاز المركز) */
+export const joinDataArrived = (): boolean => !!doc && !!ymap('meta').get('schemaVersion');
+
+/** إنهاء الانضمام بنجاح: حفظ ثم إعادة تحميل عادية */
+export const finishJoin = async () => {
+  await storeFlush();
+  localStorage.removeItem(JOIN_PENDING_KEY);
+};
+
+/** إلغاء الانضمام: استرجاع بيانات الجهاز كما كانت قبله */
+export const cancelJoin = async (): Promise<boolean> => {
+  try {
+    const db = await openBackupDB();
+    const rec = await new Promise<any>((resolve) => {
+      const req = db.transaction('snapshots').objectStore('snapshots').get('pre-join');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    });
+    db.close();
+    const snap = rec?.data;
+    if (!snap) { localStorage.removeItem(JOIN_PENDING_KEY); return false; }
+    await resetDoc();
+    const err = fillFrom(snap, 'pre-join');
+    await storeFlush();
+    localStorage.removeItem(JOIN_PENDING_KEY);
+    return !err;
+  } catch { localStorage.removeItem(JOIN_PENDING_KEY); return false; }
 };
 
 /** مسح كل البيانات (إعادة تعيين النظام) */

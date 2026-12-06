@@ -62,6 +62,28 @@ ipcMain.handle('save-file', async (event, { content, filename, filters }) => {
   }
 });
 
+// ─── LAN sync hub (v2.9.8) ──────────────────────────────────────
+// هذا الجهاز يصبح «مركز» المزامنة: خادم مرحّل أعمى (الرسائل مشفّرة طرفياً)
+// + يقدّم التطبيق نفسه للمتصفحات في الشبكة.
+let relay = null;
+ipcMain.handle('sync-hub-start', async (_e, opts = {}) => {
+  try {
+    const { startRelay } = require('./sync-relay');
+    if (relay && opts.port && relay.port !== opts.port) { await relay.close(); relay = null; }
+    if (!relay) relay = await startRelay({ port: opts.port, staticDir: path.join(__dirname, 'dist'), log: m => console.log('[sync]', m) });
+    return { ok: true, port: relay.port, addresses: require('./sync-relay').lanAddresses() };
+  } catch (err) {
+    return { ok: false, error: err.code === 'EADDRINUSE' ? 'المنفذ مستخدم من برنامج آخر' : err.message };
+  }
+});
+ipcMain.handle('sync-hub-stop', async () => {
+  if (relay) { await relay.close(); relay = null; }
+  return { ok: true };
+});
+ipcMain.handle('sync-hub-status', () => relay
+  ? { running: true, port: relay.port, addresses: require('./sync-relay').lanAddresses(), ...relay.stats() }
+  : { running: false });
+
 // ─── Misc ────────────────────────────────────────────────────────
 ipcMain.handle('get-platform',    () => process.platform);
 ipcMain.handle('get-app-version', () => app.getVersion());

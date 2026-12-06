@@ -51,6 +51,12 @@ if (!xml.includes('requestLegacyExternalStorage')) {
   console.log('  ✅ أُضيف: requestLegacyExternalStorage');
 }
 
+// v2.9.8: السماح بالاتصال بخادم المزامنة على الشبكة المحلية (ws://IP — المحتوى مشفّر طرفياً)
+if (!xml.includes('usesCleartextTraffic')) {
+  xml = xml.replace('<application', '<application\n        android:usesCleartextTraffic="true"');
+  console.log('  ✅ أُضيف: usesCleartextTraffic (مزامنة الشبكة المحلية)');
+}
+
 fs.writeFileSync(MANIFEST, xml, 'utf-8');
 console.log(`\n🎉 تم تحديث AndroidManifest.xml — أُضيف ${added} صلاحية جديدة`);
 console.log('الخطوة التالية: npx cap sync android && cd android && ./gradlew assembleDebug');

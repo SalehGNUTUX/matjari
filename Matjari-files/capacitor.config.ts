@@ -6,6 +6,8 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   server: {
     androidScheme: 'https',
+    // v2.9.8: المزامنة عبر الشبكة المحلية تتصل بـ ws://IP (المحتوى نفسه مشفّر طرفياً)
+    cleartext: true,
     // فقط النطاقات المعتمدة للبحث عن المنتجات وخدمات Capacitor
     allowNavigation: [
       'world.openfoodfacts.org',

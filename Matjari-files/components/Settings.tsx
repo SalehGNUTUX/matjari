@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, LogOut, ShoppingBag, Lock, UserPlus, Trash2, Sh
 import { AppSettings, User as AuthUser, ReceiptSize, Language } from '../types';
 import { openExternalLink } from '../src/capacitor-bridge';
 import { StorageSection } from './StorageSection';
+import { SyncSection } from './SyncSection';
 
 interface SettingsProps {
   settings: AppSettings;
@@ -1086,6 +1087,7 @@ export const Settings: React.FC<SettingsProps> = ({
     </p>
     </section>
 
+    <SyncSection t={t} storeName={settings.storeName} />
     <StorageSection t={t} />
 
     <section className="bg-red-600/5 p-6 sm:p-16 rounded-2xl sm:rounded-[4rem] border-4 border-dashed border-red-600/20 text-center space-y-10 shadow-sm">
