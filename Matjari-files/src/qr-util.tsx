@@ -18,7 +18,9 @@ export const qrSvgDataUrl = (
     const host = document.createElement('div');
     const root = createRoot(host);
     flushSync(() => root.render(<QRCodeSVG value={value} size={size} level={level} includeMargin={includeMargin} />));
-    const svg = host.innerHTML;
+    let svg = host.innerHTML;
+    // innerHTML لعنصر SVG داخل HTML لا يتضمّن xmlns — وبدونه لا تُعرض الصورة (data:image/svg+xml)
+    if (svg && !/\sxmlns=/.test(svg)) svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
     root.unmount();
     return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
   } catch {

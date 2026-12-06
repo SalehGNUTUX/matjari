@@ -16,11 +16,13 @@ import { X, Printer, Download } from 'lucide-react';
 interface Props {
   html: string;
   title?: string;
+  /** اسم الملف المقترح عند «حفظ كـ PDF» (المتصفح/Electron يأخذه من عنوان الصفحة) */
+  fileName?: string;
   onClose: () => void;
   onDownload?: () => void;
 }
 
-export const PrintFrame: React.FC<Props> = ({ html, title = 'معاينة الفاتورة', onClose, onDownload }) => {
+export const PrintFrame: React.FC<Props> = ({ html, title = 'معاينة الفاتورة', fileName, onClose, onDownload }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
   const triggeredAutoPrint = useRef(false);
@@ -47,10 +49,25 @@ export const PrintFrame: React.FC<Props> = ({ html, title = 'معاينة الف
     setTimeout(() => doPrint(), 300);
   };
 
+  // اسم ملف PDF الافتراضي = عنوان الصفحة العليا (Chrome/Electron) أو عنوان الإطار (Firefox).
+  // نضبطهما مؤقتاً على رقم الفاتورة ثم نعيد العنوان الأصلي بعد الطباعة/الإغلاق.
+  const origTitle = useRef<string | null>(null);
+  const restoreTitle = () => {
+    if (origTitle.current !== null) { document.title = origTitle.current; origTitle.current = null; }
+  };
+  useEffect(() => restoreTitle, []);
+
   const doPrint = () => {
     try {
       const iframe = iframeRef.current;
       if (!iframe?.contentWindow) return;
+      if (fileName) {
+        const safe = fileName.replace(/[\\/:*?"<>|]+/g, '-').trim();
+        if (origTitle.current === null) origTitle.current = document.title;
+        document.title = safe;
+        try { if (iframe.contentDocument) iframe.contentDocument.title = safe; } catch {}
+        iframe.contentWindow.addEventListener('afterprint', restoreTitle, { once: true });
+      }
       iframe.contentWindow.focus();
       iframe.contentWindow.print();
     } catch (e) {

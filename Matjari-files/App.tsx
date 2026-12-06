@@ -103,12 +103,12 @@ const App: React.FC = () => {
   const [editorInitialSaleId, setEditorInitialSaleId] = useState<string | null>(null);
   const [licenseModalOpen, setLicenseModalOpen] = useState(false);
   const [tamperBlocked, setTamperBlocked] = useState<string | null>(null);
-  const [printContent, setPrintContent] = useState<{ html: string; title: string } | null>(null);
+  const [printContent, setPrintContent] = useState<{ html: string; title: string; fileName: string } | null>(null);
 
   // global hook: عرض modal الطباعة الداخلي (يُستدعى من capacitor-bridge)
   useEffect(() => {
     (window as any).__matjariShowPrintModal = (html: string, saleId: string) => {
-      setPrintContent({ html, title: `فاتورة ${saleId}` });
+      setPrintContent({ html, title: `فاتورة ${saleId}`, fileName: saleId });
     };
     return () => { delete (window as any).__matjariShowPrintModal; };
   }, []);
@@ -701,6 +701,7 @@ const App: React.FC = () => {
       <PrintFrame
         html={printContent.html}
         title={printContent.title}
+        fileName={printContent.fileName}
         onClose={() => setPrintContent(null)}
       />
     )}
