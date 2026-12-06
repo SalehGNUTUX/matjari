@@ -70,7 +70,8 @@ ipcMain.handle('sync-hub-start', async (_e, opts = {}) => {
   try {
     const { startRelay } = require('./sync-relay');
     if (relay && opts.port && relay.port !== opts.port) { await relay.close(); relay = null; }
-    if (!relay) relay = await startRelay({ port: opts.port, staticDir: path.join(__dirname, 'dist'), log: m => console.log('[sync]', m) });
+    if (!relay) relay = await startRelay({ port: opts.port, name: opts.name, staticDir: path.join(__dirname, 'dist'), log: m => console.log('[sync]', m) });
+    relay.setInfo({ name: opts.name || '' });
     return { ok: true, port: relay.port, addresses: require('./sync-relay').lanAddresses() };
   } catch (err) {
     return { ok: false, error: err.code === 'EADDRINUSE' ? 'المنفذ مستخدم من برنامج آخر' : err.message };
@@ -79,6 +80,12 @@ ipcMain.handle('sync-hub-start', async (_e, opts = {}) => {
 ipcMain.handle('sync-hub-stop', async () => {
   if (relay) { await relay.close(); relay = null; }
   return { ok: true };
+});
+// اكتشاف المراكز في الشبكة (نداءات UDP) + عناوين هذا الجهاز (لمسح الشبكة إن لم يصل نداء)
+ipcMain.handle('sync-discover', async (_e, ms) => {
+  const r = require('./sync-relay');
+  const hubs = await r.discoverHubs(Math.min(Math.max(Number(ms) || 3500, 500), 10000));
+  return { hubs, addresses: r.lanAddresses() };
 });
 ipcMain.handle('sync-hub-status', () => relay
   ? { running: true, port: relay.port, addresses: require('./sync-relay').lanAddresses(), ...relay.stats() }

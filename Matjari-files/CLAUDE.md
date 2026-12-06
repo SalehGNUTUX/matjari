@@ -122,6 +122,12 @@ When `settings.allowCartPriceEdit` is `true` and `currentUser.role === 'admin'`,
 - **Android:** `capacitor.config.ts` has `server.cleartext: true`, and `patch-android-manifest.js` adds `usesCleartextTraffic`, needed for `ws://` on the LAN.
 - **Vite dev gotcha:** after editing a module while dev is running, `import('/src/...')` from a test can return a *different* instance than the app's (because of the HMR `?t=` URL). Restart Vite before Playwright tests that import store/sync modules.
 
+### Hub auto-discovery & join-by-approval
+- **Relay** (`sync-relay.js`): `GET /matjari-hub` → `{app:'matjari-hub', v, name, port, rooms, pairing}` with `access-control-allow-origin: *` (rooms = sha256 room ids only). A UDP beacon with the same JSON goes every 3 s to UDP 47801 (all interface broadcast addresses + 255.255.255.255). `discoverHubs(ms)` listens for it; Electron IPC `sync-discover` returns `{hubs, addresses}`. The hub's group name reaches the relay via `syncHubStart({port, name})` → `relay.setInfo`.
+- **Engine** (`lan-sync.ts`): `discoverHubs({hints, nets, stopWhen, onFound, onProgress, signal})` checks, in order: the page's own host (browser opened from the hub), known hosts, UDP beacons (Electron), then an HTTP sweep of `/24` nets on port 47800 (own nets first, then common home/hotspot nets; 48 parallel, 1.2 s timeout). `canDiscover()` is false on an https web page (mixed content).
+- **Join by approval:** the new device sends `{t:'pair-req', id, name, platform, pub}`. The relay forwards it with a `cid` only to sockets that sent `{t:'pair-listen'}`, which is accepted from loopback only (= the hub app). The hub shows `components/PairRequestPrompt.tsx` (mounted in App, also on the login screen) with a 6-digit code = sha256('matjari-pair-v1:' + pub) that both screens display. Accepting needs the admin password. `respondPairing` sends the v2 pairing string sealed with ECDH(hub, device), so the relay can't read it. The device checks `hubPub` and then runs the normal replace-join. Max 8 pending requests; a closed requester sends `pair-cancel`.
+- **Auto-heal:** a member that fails twice (at most once per 2 min) sweeps the /24 of its known hosts for a hub whose `rooms` include its room. The new address is put first in `cfg.hosts`; a successful host is always moved first.
+
 ### Device management, revocation, audit log (phase 5)
 - Each device has an X25519 identity (`localStorage['matjari_device_identity']`, `@noble/curves`). The registry lives in the doc as `Y.Map 'devices'` (id → `{name, platform, role, pub, firstSeen, lastSeen}`). Each device writes its own entry on connect, re-writing it at most hourly. Revocations go in a separate `Y.Map 'revoked'`, so a member's own entry write can never clobber a revocation.
 - **Pairing v2:** `MATJARI-SYNC|2|KEY|hosts|name|hubPubHex`. Members store `hubPub` to authenticate rekeys; v1 pairings are still accepted.
@@ -152,7 +158,7 @@ When `settings.allowCartPriceEdit` is `true` and `currentUser.role === 'admin'`,
 ### Dual Edition System (FOSS + Commercial)
 Single codebase produces two distinct builds via `VITE_EDITION`:
 - **FOSS** (default): GPL v3, no restrictions, free
-- **Commercial**: 14-day / 50-invoice trial → unlock via 24-char license key (500 MAD lifetime)
+- **Commercial**: 14-day / 50-invoice trial → unlock via 24-char license key
 
 Core modules:
 - `src/edition-guard.ts` — `Edition` + `LicenseStatus` types, `computeLicenseState()`, install-date tracking
@@ -217,18 +223,9 @@ Already from v2.9.6 but extended with 4 new security toggles:
 
 ### Build Scripts
 - `build-foss.sh` — VITE_EDITION=foss → `release/foss/{ver}/` (handles "Text file busy" via `safe_copy` helper)
-- `build-commercial.sh` — VITE_EDITION=commercial → `Matjari-CV/trial/{ver}/`
+- `build-commercial.sh` — VITE_EDITION=commercial (local notes: `docs-local/commercial-notes.md`)
 - Both produce AppImage + APK + web/ with SHA256SUMS
 - Targets: `all` / `web` / `appimage` / `apk`
-
-### Distribution: Matjari-CV Repository
-Separate workspace at `~/MY SCREPT/Matjari-CV/`:
-- `license-tool/` — Node.js script `generate-key.js` generates HMAC-signed 24-char keys (writes `customers.json` registry, `secret.key` in .gitignore)
-- `website/` — 4-page HTML site (index/download/checkout/activate) for commercial distribution
-- `trial/{ver}/`, `full/{ver}/` — build artifact destinations
-- `README.md` documents the commercial workflow
-
-The code stays open-source (GPL v3 doesn't forbid selling). Commercial sells *service* (packaging + support + security updates), not exclusive code.
 
 ---
 

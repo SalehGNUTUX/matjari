@@ -321,6 +321,7 @@ const connectLoop = async () => {
           const m = JSON.parse(ev.data);
           if (m.t === 'peers' && m.n === 0) { peers.clear(); publishPeers(); }
           else if (m.t === 'peers') sendPresence();
+          else if (m.t === 'pair-req' || m.t === 'pair-cancel' || m.t === 'pair-done') onPairMessage(m);
         } catch {}
         return;
       }
@@ -333,6 +334,13 @@ const connectLoop = async () => {
       scheduleRetry();
     };
     sock.send(JSON.stringify({ t: 'join', room }));
+    if (cfg?.role === 'hub') sock.send(JSON.stringify({ t: 'pair-listen' }));
+    else if (cfg && cfg.hosts[0] !== host) {
+      // العنوان الذي نجح أولاً في المرة القادمة
+      cfg = { ...cfg, hosts: [host, ...cfg.hosts.filter(h => h !== host)].slice(0, 6) };
+      saveSyncConfig(cfg);
+    }
+    fails = 0;
     emit({ state: 'online', host });
     registerSelf();
     sendPresence();
@@ -342,8 +350,22 @@ const connectLoop = async () => {
   }
   if (myGen !== gen) return;
   emit({ state: 'offline', error: 'تعذّر الوصول إلى الجهاز المركز' });
+  fails++;
+  // عضو فشل مرتين ⇒ ربما تغيّر عنوان المركز (DHCP): نبحث عنه ببصمة الغرفة
+  if (cfg?.role === 'member' && fails >= 2 && Date.now() - lastHeal > 120000) {
+    lastHeal = Date.now();
+    const found = await findHubForRoom(room, cfg.hosts);
+    if (running && myGen === gen && found && cfg && !cfg.hosts.includes(found)) {
+      cfg = { ...cfg, hosts: [found, ...cfg.hosts].slice(0, 6) };
+      saveSyncConfig(cfg);
+      audit({ col: 'sync', note: `عُثر على المركز في عنوان جديد: ${found}` });
+      backoff = 1000;
+    }
+  }
   scheduleRetry();
 };
+let fails = 0;
+let lastHeal = 0;
 
 const scheduleRetry = () => {
   if (!running || retryTimer) return;
@@ -370,7 +392,7 @@ export const startSync = async (): Promise<void> => {
     const api = (window as any).electronAPI;
     if (!api?.syncHubStart) { emit({ state: 'error', error: 'تشغيل المركز متاح في تطبيق لينكس فقط' }); running = false; return; }
     emit({ state: 'starting' });
-    const r = await api.syncHubStart({ port: cfg.port });
+    const r = await api.syncHubStart({ port: cfg.port, name: cfg.groupName || '' });
     if (!running || myGen !== gen) return;
     if (!r?.ok) { emit({ state: 'error', error: r?.error || 'تعذّر تشغيل خادم المزامنة' }); running = false; return; }
     emit({ hub: { port: r.port, addresses: r.addresses } });
@@ -477,8 +499,154 @@ export const stopSync = () => {
   const s = ws; ws = null;
   try { s?.close(); } catch {}
   peers.clear();
+  pairReqs.clear(); emitPairs();
   emit({ state: 'off', peers: [], host: undefined, error: undefined, hub: undefined });
 };
+
+// ─── طلبات الانضمام (المركز) ────────────────────────────────
+export interface PairRequest { cid: number; id: string; name: string; platform: string; pub: string; addr: string; code: string; at: number }
+const pairReqs = new Map<number, PairRequest>();
+const pairListeners = new Set<(r: PairRequest[]) => void>();
+const emitPairs = () => { const l = [...pairReqs.values()]; pairListeners.forEach(fn => fn(l)); };
+export const onPairRequests = (fn: (r: PairRequest[]) => void) => { pairListeners.add(fn); fn([...pairReqs.values()]); return () => { pairListeners.delete(fn); }; };
+/** رمز تحقق من 6 أرقام مشتق من مفتاح الجهاز الطالب — يظهر على الجهازين للمطابقة */
+export const pairCode = (pubHex: string): string => {
+  const h = sha256(new Uint8Array([...new TextEncoder().encode('matjari-pair-v1:'), ...fromHex(pubHex)]));
+  return String(((h[0] << 16) | (h[1] << 8) | h[2]) % 1000000).padStart(6, '0');
+};
+const onPairMessage = (m: any) => {
+  if (!cfg || cfg.role !== 'hub') return;
+  if (m.t === 'pair-req' && /^[0-9a-f]{64}$/.test(m.pub || '')) {
+    pairReqs.set(m.cid, { cid: m.cid, id: String(m.id || ''), name: String(m.name || ''), platform: String(m.platform || ''), pub: m.pub, addr: String(m.addr || '').replace(/^::ffff:/, ''), code: pairCode(m.pub), at: Date.now() });
+  } else pairReqs.delete(m.cid);
+  emitPairs();
+};
+/** المركز: قبول أو رفض طلب انضمام. القبول يرسل رمز الربط مشفّراً للجهاز الطالب وحده */
+export const respondPairing = (cid: number, accept: boolean): boolean => {
+  const r = pairReqs.get(cid); const pairing = accept ? currentPairing() : null;
+  if (!r || !ws || ws.readyState !== WebSocket.OPEN) return false;
+  if (accept && !pairing) return false;
+  const msg: any = { t: 'pair-res', cid, ok: accept };
+  if (accept && pairing) {
+    const me = getIdentity();
+    msg.hubPub = me.pub;
+    msg.data = b64(seal(pairKey(me.priv, r.pub), new TextEncoder().encode(pairing)));
+    audit({ col: 'sync', note: `قبول انضمام جهاز: ${r.name || r.addr}` });
+  }
+  ws.send(JSON.stringify(msg));
+  pairReqs.delete(cid); emitPairs();
+  return true;
+};
+
+// ─── الاكتشاف ────────────────────────────────────────────────
+export interface FoundHub { host: string; name: string; rooms: string[]; pairing: boolean }
+const probe = async (host: string, ms = 1200): Promise<FoundHub | null> => {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(`http://${host}/matjari-hub`, { signal: ctl.signal, cache: 'no-store' });
+    const j = await r.json();
+    if (j?.app !== 'matjari-hub') return null;
+    return { host, name: String(j.name || '').slice(0, 60), rooms: Array.isArray(j.rooms) ? j.rooms.map(String) : [], pairing: !!j.pairing };
+  } catch { return null; } finally { clearTimeout(t); }
+};
+const COMMON_NETS = ['192.168.1', '192.168.0', '192.168.43', '192.168.100', '10.0.0', '192.168.8', '192.168.2', '172.20.10', '192.168.88', '10.0.1', '192.168.10'];
+const netOf = (h: string) => { const m = h.match(/^(\d+\.\d+\.\d+)\.\d+/); return m ? m[1] : ''; };
+/** هل يمكن للصفحة الوصول إلى http://IP (صفحة https على الويب تمنع ذلك)؟ */
+export const canDiscover = () => detectPlatform() !== 'web' || location.protocol === 'http:';
+
+/**
+ * البحث عن المراكز في الشبكة.
+ * لينكس: نداءات UDP أولاً (فوري). ثم مسح عناوين الشبكات المحلية المحتملة عبر HTTP.
+ * stopWhen: أوقف المسح عند أول نتيجة تحقق الشرط.
+ */
+export const discoverHubs = async (opts: {
+  onFound?: (h: FoundHub) => void; onProgress?: (done: number, total: number) => void;
+  signal?: { aborted: boolean }; hints?: string[]; stopWhen?: (h: FoundHub) => boolean; nets?: string[];
+} = {}): Promise<FoundHub[]> => {
+  const found = new Map<string, FoundHub>();
+  let stop = false;
+  const add = (h: FoundHub) => {
+    if (found.has(h.host)) return;
+    found.set(h.host, h); opts.onFound?.(h);
+    if (opts.stopWhen?.(h)) stop = true;
+  };
+  const nets: string[] = [];
+  const pushNet = (n: string) => { if (n && !nets.includes(n) && !n.startsWith('127.')) nets.push(n); };
+  // 1) المتصفح فُتح من المركز نفسه
+  if (detectPlatform() === 'web' && location.protocol === 'http:' && location.host) {
+    const h = await probe(location.host); if (h) add(h);
+    pushNet(netOf(location.hostname));
+  }
+  // 2) العناوين المعروفة سابقاً
+  for (const x of opts.hints || []) { if (stop) break; const h = await probe(normalizeHost(x)); if (h) add(h); pushNet(netOf(x)); }
+  // 3) نداءات UDP (لينكس)
+  const api = (window as any).electronAPI;
+  if (!stop && api?.syncDiscover) {
+    try {
+      const r = await api.syncDiscover(3500);
+      for (const b of r.hubs || []) { const h = await probe(b.host); if (h) add(h); }
+      (r.addresses || []).forEach((a: string) => pushNet(netOf(a)));
+    } catch {}
+  }
+  if (stop || opts.signal?.aborted) return [...found.values()];
+  // 4) مسح الشبكة (HTTP)
+  (opts.nets || COMMON_NETS).forEach(pushNet);
+  const port = DEFAULT_SYNC_PORT;
+  const targets: string[] = [];
+  for (const n of nets) for (let i = 1; i < 255; i++) targets.push(`${n}.${i}:${port}`);
+  let idx = 0, done = 0;
+  const worker = async () => {
+    while (idx < targets.length && !stop && !opts.signal?.aborted) {
+      const host = targets[idx++];
+      if (!found.has(host)) { const h = await probe(host); if (h) add(h); }
+      done++; if (done % 16 === 0) opts.onProgress?.(done, targets.length);
+    }
+  };
+  await Promise.all(Array.from({ length: 48 }, worker));
+  opts.onProgress?.(targets.length, targets.length);
+  return [...found.values()];
+};
+
+/** عضو: إيجاد المركز الذي يخدم غرفتنا (بعد تغيّر عنوانه) */
+const findHubForRoom = async (r: string, hints: string[]): Promise<string | null> => {
+  if (!canDiscover()) return null;
+  const nets: string[] = [];
+  hints.forEach(h => { const n = netOf(h); if (n && !nets.includes(n)) nets.push(n); });
+  const list = await discoverHubs({ hints: [], nets, stopWhen: h => h.rooms.includes(r) });
+  return list.find(h => h.rooms.includes(r))?.host || null;
+};
+
+/**
+ * جهاز جديد: طلب الانضمام من مركز مكتشَف. ينتظر موافقة المدير على المركز.
+ * يُرجع رمز الربط عند القبول.
+ */
+export const requestPairing = (host: string, onWait?: (code: string) => void, signal?: { aborted: boolean; cancel?: () => void }):
+  Promise<{ ok: true; pairing: PairingInfo } | { ok: false; reason: string }> => new Promise(resolve => {
+  const me = getIdentity();
+  let sock: WebSocket;
+  try { sock = new WebSocket(`ws://${host}/`); } catch { resolve({ ok: false, reason: 'unreachable' }); return; }
+  let done = false;
+  const finish = (r: any) => { if (done) return; done = true; try { sock.close(); } catch {} resolve(r); };
+  if (signal) signal.cancel = () => finish({ ok: false, reason: 'cancelled' });
+  sock.onopen = () => sock.send(JSON.stringify({ t: 'pair-req', id: getDeviceId(), name: getDeviceName(), platform: detectPlatform(), pub: me.pub }));
+  sock.onerror = () => finish({ ok: false, reason: 'unreachable' });
+  sock.onclose = () => finish({ ok: false, reason: 'closed' });
+  sock.onmessage = ev => {
+    if (typeof ev.data !== 'string') return;
+    let m: any; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.t === 'pair-wait') onWait?.(pairCode(me.pub));
+    else if (m.t === 'pair-res') {
+      if (!m.ok) { finish({ ok: false, reason: m.reason || 'rejected' }); return; }
+      if (!/^[0-9a-f]{64}$/.test(m.hubPub || '')) { finish({ ok: false, reason: 'bad' }); return; }
+      const plain = open(pairKey(me.priv, m.hubPub), unb64(m.data || ''));
+      const p = plain ? decodePairing(new TextDecoder().decode(plain)) : null;
+      // المركز الذي أجاب يجب أن يكون صاحب المفتاح العام في رمز الربط
+      if (!p || (p.hubPub && p.hubPub !== m.hubPub)) { finish({ ok: false, reason: 'bad' }); return; }
+      if (!p.hosts.includes(host)) p.hosts.unshift(host);
+      finish({ ok: true, pairing: p });
+    }
+  };
+});
 
 /** إيقاف المزامنة ونسيان المجموعة على هذا الجهاز (البيانات تبقى) */
 export const leaveGroup = async () => {

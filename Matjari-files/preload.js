@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   syncHubStart: (opts) => ipcRenderer.invoke('sync-hub-start', opts),
   syncHubStop: () => ipcRenderer.invoke('sync-hub-stop'),
   syncHubStatus: () => ipcRenderer.invoke('sync-hub-status'),
+  syncDiscover: (ms) => ipcRenderer.invoke('sync-discover', ms),
   backupWrite: (name, json) => ipcRenderer.invoke('backup-write', name, json),
   backupDelete: (name) => ipcRenderer.invoke('backup-delete', name),
   backupDir: () => ipcRenderer.invoke('backup-dir'),

@@ -5,7 +5,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Wifi, WifiOff, QrCode, Keyboard, Server, LogOut, RefreshCw, Copy, Monitor, Smartphone, Globe, Ban } from 'lucide-react';
+import { Wifi, WifiOff, QrCode, Keyboard, Server, LogOut, RefreshCw, Copy, Monitor, Smartphone, Globe, Ban, Search, Loader2 } from 'lucide-react';
 import { BarcodeScanner } from './BarcodeScanner';
 import { getStoreInfo, prepareJoin } from '../src/store/yjs-store';
 import {
@@ -13,6 +13,7 @@ import {
   decodePairing, currentPairing, formatKeyCode, isHubCapable, isValidKeyCode, normalizeHost,
   getDeviceName, setDeviceName, detectPlatform, PairingInfo, DEFAULT_SYNC_PORT,
   listDevices, onDevicesChange, revokeDevice, getDeviceId,
+  discoverHubs, requestPairing, canDiscover, FoundHub,
 } from '../src/sync/lan-sync';
 
 interface Props { t: any; storeName?: string }
@@ -37,6 +38,37 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
   const [err, setErr] = useState('');
   const [name, setName] = useState(getDeviceName());
   const yjsOK = getStoreInfo().mode === 'yjs';
+  // الاكتشاف التلقائي
+  const [finding, setFinding] = useState(false);
+  const [found, setFound] = useState<FoundHub[] | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [waitCode, setWaitCode] = useState('');
+  const [abort] = useState<{ aborted: boolean; cancel?: () => void }>({ aborted: false });
+
+  const startFind = async () => {
+    setErr(''); setFound([]); setFinding(true); setProgress(0); abort.aborted = false;
+    await discoverHubs({
+      onFound: h => setFound(l => [...(l || []), h]),
+      onProgress: (d, n) => setProgress(Math.round(d * 100 / n)),
+      signal: abort,
+    });
+    setFinding(false);
+  };
+  const stopFind = () => { abort.aborted = true; abort.cancel?.(); setFinding(false); setFound(null); setWaitCode(''); };
+
+  const askJoin = async (h: FoundHub) => {
+    abort.aborted = true; setFinding(false); setErr('');
+    setWaitCode('…');
+    const r = await requestPairing(h.host, code => setWaitCode(code), abort);
+    setWaitCode('');
+    if (r.ok === false) {
+      if (r.reason === 'cancelled') return;
+      setErr(({ rejected: 'رفض المركز الطلب', 'no-hub': 'المركز لا يستقبل الطلبات الآن (افتح التطبيق عليه)', busy: 'طلبات كثيرة معلّقة على المركز — أعد المحاولة' } as any)[r.reason]
+        || 'تعذّر الاتصال بالمركز');
+      return;
+    }
+    join(r.pairing);
+  };
 
   useEffect(() => onSyncStatus(setSt), []);
   const [devices, setDevices] = useState(listDevices());
@@ -121,8 +153,8 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
             <span className="text-[10px] font-black text-gray-500">{t.sync_device_name || 'اسم الجهاز'}</span>
           </div>
 
-          {!cfg && !scan && !manual && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {!cfg && !scan && !manual && found === null && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {isHubCapable() && (
                 <button onClick={create}
                   title={t.sync_create_tip || 'هذا الجهاز يصبح المركز: باقي الأجهزة في نفس الشبكة تتصل به. يجب أن يبقى مفتوحاً أثناء العمل.'}
@@ -140,6 +172,47 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
                 className="py-3 rounded-xl bg-gray-600 text-white text-xs font-black flex items-center justify-center gap-2 active:scale-95">
                 <Keyboard size={14} /> {t.sync_manual || 'انضمام بالرمز'}
               </button>
+              {canDiscover() && (
+                <button onClick={startFind}
+                  title={t.sync_find_tip || 'البحث عن جهاز مركز في نفس الشبكة وطلب الانضمام إليه — يوافق المدير على المركز، دون كتابة رموز'}
+                  className="py-3 rounded-xl bg-violet-600 text-white text-xs font-black flex items-center justify-center gap-2 active:scale-95">
+                  <Search size={14} /> {t.sync_find || 'البحث في الشبكة'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {!cfg && found !== null && (
+            <div className="bg-gray-50 dark:bg-[#111827] p-4 rounded-2xl space-y-2">
+              {waitCode ? (
+                <div className="text-center space-y-2 dark:text-white">
+                  <Loader2 size={20} className="animate-spin mx-auto text-primary" />
+                  <p className="text-xs font-black">{t.sync_wait_approval || 'بانتظار موافقة المدير على الجهاز المركز'}</p>
+                  {waitCode !== '…' && <>
+                    <p className="text-[10px] text-gray-500">{t.sync_wait_code || 'تأكّد أن هذا الرمز نفسه ظاهر على المركز'}</p>
+                    <p dir="ltr" className="font-mono text-3xl font-black tracking-[0.3em] text-primary">{waitCode}</p>
+                  </>}
+                </div>
+              ) : (
+                <>
+                  <p className="text-[10px] font-black text-gray-500 text-center flex items-center justify-center gap-2">
+                    {finding && <Loader2 size={12} className="animate-spin" />}
+                    {finding ? `${t.sync_finding || 'جارٍ البحث…'} ${progress}%` : (found.length ? (t.sync_found || 'المراكز الموجودة') : (t.sync_none_found || 'لم يُعثر على مركز. تأكّد أن الجهازين في نفس الشبكة وأن المركز يعمل، أو انضم بالرمز.'))}
+                  </p>
+                  {found.map(h => (
+                    <button key={h.host} onClick={() => askJoin(h)} disabled={!h.pairing}
+                      title={h.pairing ? (t.sync_ask_join_tip || 'يُرسَل طلب إلى المركز؛ يوافق المدير عليه هناك') : (t.sync_hub_closed || 'التطبيق على المركز غير مفتوح')}
+                      className="w-full flex items-center gap-2 bg-white dark:bg-[#1e293b] rounded-xl px-3 py-2 text-xs dark:text-white disabled:opacity-50">
+                      <Server size={14} className="text-primary" />
+                      <span className="font-black">{h.name || (t.sync_group || 'المجموعة')}</span>
+                      <bdi dir="ltr" className="font-mono text-[10px] text-gray-500">{h.host.replace(`:${DEFAULT_SYNC_PORT}`, '')}</bdi>
+                      <span className="flex-1" />
+                      <span className="text-[10px] font-black text-primary">{t.sync_ask_join || 'طلب الانضمام'}</span>
+                    </button>
+                  ))}
+                </>
+              )}
+              <button onClick={stopFind} className="w-full py-2 rounded-xl bg-gray-200 dark:bg-gray-700 dark:text-white text-xs font-black">{t.cancel || 'إلغاء'}</button>
             </div>
           )}
 

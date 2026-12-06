@@ -4,6 +4,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { computeLicenseState, isBlocked, isCommercial, getInstallDate } from './src/edition-guard';
 import { checkAndUpdateLastSeen } from './src/anti-tamper';
 import { ReprintModal } from './components/ReprintModal';
+import { PairRequestPrompt } from './components/PairRequestPrompt';
 import { Product, Sale, Customer, AppSettings, Language, Supplier, User, CartItem, Debt, ZakatRecord, EmployeeSession, ZakatMadhab, SupplierInvoice, SupplierDebt, CustomInvoice } from './types';
 import { translations } from './i18n';
 import { storeGet, storeSet, storeFlush, clearStore, onRemoteChange, COLLECTIONS, StoreKey, audit } from './src/store/yjs-store';
@@ -584,6 +585,7 @@ const App: React.FC = () => {
       <>
         <Login users={users} onLogin={handleLogin} initialLanguage={settings.interfaceLanguage} />
         {showExitDialog && <ExitDialog />}
+        <PairRequestPrompt t={t} />
       </>
     );
   }
@@ -719,6 +721,9 @@ const App: React.FC = () => {
     )}
     {/* ═══ EXIT CONFIRMATION DIALOG ═══ */}
     {showExitDialog && <ExitDialog />}
+
+    {/* ═══ طلبات الانضمام للمجموعة (على المركز) ═══ */}
+    <PairRequestPrompt t={t} />
 
     {/* ═══ PRINT MODAL (داخلي — iframe) ═══ */}
     {printContent && (
