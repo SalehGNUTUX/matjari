@@ -68,7 +68,15 @@ fi
 if [ "$TARGET" = "all" ] || [ "$TARGET" = "apk" ]; then
   echo -e "\n${BLUE}━━━ [3] بناء APK ━━━${NC}"
   npx cap sync android 2>&1 | tail -5
-  (cd android && ./gradlew assembleDebug 2>&1 | tail -5)
+  node scripts/patch-android-manifest.js > /dev/null || true
+  # SDK أندرويد: من البيئة أو المكان الافتراضي
+  export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+  [ -f android/local.properties ] || echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+  # حذف المخرجات القديمة ⇒ لا يُنسخ APK قديم إن فشل البناء
+  rm -rf android/app/build/outputs/apk
+  (cd android && ./gradlew assembleDebug > /tmp/matjari-gradle.log 2>&1); GRADLE_RC=$?
+  tail -5 /tmp/matjari-gradle.log
+  [ $GRADLE_RC -ne 0 ] && echo -e "${RED}  ✗ فشل بناء APK (السجل: /tmp/matjari-gradle.log)${NC}"
   APK=$(find android/app/build/outputs/apk -name "*.apk" 2>/dev/null | head -1)
   if [ -n "$APK" ]; then
     DST="$OUT_DIR/matjari-${VERSION}-foss.apk"

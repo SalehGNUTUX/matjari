@@ -3,10 +3,10 @@
 </div>
 
 # متجري | MATJARI POS
-### نظام إدارة المبيعات الذكي — v2.9.5 Beta
+### نظام إدارة المبيعات الذكي — v2.9.8 Beta
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://github.com/SalehGNUTUX/matjari/blob/main/LICENSE)
-[![Release](https://img.shields.io/badge/Release-v2.9.5--beta-green)](https://github.com/SalehGNUTUX/matjari/releases/tag/matjari-2.9.5-beta)
+[![Release](https://img.shields.io/badge/Release-v2.9.8--beta-green)](https://github.com/SalehGNUTUX/matjari/releases/tag/matjari-2.9.8-beta)
 
 ---
 
@@ -15,27 +15,57 @@
 | المنصة | الملف | SHA-256 | الحجم | الرابط |
 |--------|-------|---------|-------|--------|
 | 🌐 **Web / PWA** | تشغيل فوري | – | – | [النسخة المباشرة](https://salehgnutux.github.io/matjari/web/) |
-| 📱 **Android APK** | `matjari-2.9.5-beta.apk` | `18831b958b0082d5078f8acd7aca8b009900ce4e4a9413e80295048f5ef566f9` | 12.8 MB | [تحميل APK](https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.5-beta/matjari-2.9.5-beta.apk) |
-| 🐧 **Linux AppImage (x86_64)** | `Matjari-2.9.5-x86_64.AppImage` | `ff86c427fa6f50a5de618e9e44b1d2015e400ca358effa55d5c79cac51efd13e` | 119 MB | [تحميل AppImage](https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.5-beta/Matjari-2.9.5-x86_64.AppImage) |
+| 📱 **Android APK** | `matjari-2.9.8-beta.apk` | `96be611bc38a6e08a89f8a39edce191d0d3b8c093f07b02d9c968374ebc05087` | 12.8 MB | [تحميل APK](https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.8-beta/matjari-2.9.8-beta.apk) |
+| 🐧 **Linux AppImage (x86_64)** | `Matjari-2.9.8-x86_64.AppImage` | `2c0b66abe8ea0b32d9ab8089d140da6b43276754ae83661c9c94d5c59cc7a98c` | 120 MB | [تحميل AppImage](https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.8-beta/Matjari-2.9.8-x86_64.AppImage) |
 
-> 📦 [جميع ملفات الإصدار](https://github.com/SalehGNUTUX/matjari/releases/tag/matjari-2.9.5-beta)
+> 📦 [جميع ملفات الإصدار](https://github.com/SalehGNUTUX/matjari/releases/tag/matjari-2.9.8-beta)
 
 <details>
 <summary>🔐 التحقق من SHA-256</summary>
 
 ```
-matjari-2.9.5-beta.apk:
-18831b958b0082d5078f8acd7aca8b009900ce4e4a9413e80295048f5ef566f9
+matjari-2.9.8-beta.apk:
+96be611bc38a6e08a89f8a39edce191d0d3b8c093f07b02d9c968374ebc05087
 
-Matjari-2.9.5-x86_64.AppImage:
-ff86c427fa6f50a5de618e9e44b1d2015e400ca358effa55d5c79cac51efd13e
+Matjari-2.9.8-x86_64.AppImage:
+2c0b66abe8ea0b32d9ab8089d140da6b43276754ae83661c9c94d5c59cc7a98c
 ```
 
 ```bash
-sha256sum matjari-2.9.5-beta.apk
-sha256sum Matjari-2.9.5-x86_64.AppImage
+sha256sum matjari-2.9.8-beta.apk
+sha256sum Matjari-2.9.8-x86_64.AppImage
 ```
 </details>
+
+---
+
+## 🆕 مستجدات الإصدار 2.9.8
+
+### 🔄 مزامنة الأجهزة في الشبكة المحلية
+
+| الميزة | التفاصيل |
+|--------|---------|
+| **مركز على لينكس** | الإعدادات ← المزامنة ← «إنشاء مجموعة»: تطبيق لينكس يصبح مركزاً، وكل الأجهزة في نفس الشبكة تتزامن معه لحظياً — دون إنترنت ودون سحابة. |
+| **الانضمام بضغطة** | «البحث في الشبكة» يجد المركز تلقائياً، ثم يوافق المدير على الطلب (رمز تحقق من 6 أرقام يظهر على الجهازين). أو امسح رمز QR، أو اكتب العنوان والرمز. |
+| **من أي متصفح** | أي متصفح في نفس الشبكة يفتح `http://عنوان-المركز:47800/` وينضم دون تثبيت. |
+| **تشفير طرفي** | كل ما يُتبادل مشفّر (AES-GCM)؛ المركز نفسه لا يرى البيانات. |
+| **إدارة الأجهزة** | قائمة أجهزة المجموعة، وسحب صلاحية أي جهاز مع تغيير مفتاح المجموعة تلقائياً. |
+| **سجل العمليات** | كل إضافة/تعديل/حذف بأسماء العناصر، مع المستخدم والجهاز والوقت؛ بحث وتصفية وتصدير CSV. |
+| **إعدادات لكل جهاز** | اللغة والمظهر والطابعة وحجم الإيصال والكاميرا والماسح تبقى خاصة بكل جهاز. |
+
+### 💾 نسخ احتياطية تلقائية
+
+نسخة بعد كل عملية أو كل ساعة أو يومياً؛ حذف تلقائي للقديم (أسبوع / شهر / سنة)؛ سلة تحتفظ بالمحذوف 7 أو 30 أو 90 يوماً مع الاسترجاع؛ نسخة ملف في مجلد على لينكس وأندرويد.
+
+### 🔧 تحسينات وإصلاحات
+
+- تخزين أمتن: قاعدة محلية (IndexedDB) بدل التخزين البسيط، مع نقل تلقائي محقَّق ونسخة أمان قبله.
+- رمز QR يظهر في كل الفواتير، و«حفظ كـ PDF» يسمّي الملف برقم المبيعة.
+- مؤقت التراجع: دائرة تتلاشى وبداخلها العدّ التنازلي.
+- النسخة المباشرة (PWA) تتحدّث تلقائياً عند صدور إصدار جديد.
+- يشمل أيضاً مزايا 2.9.6 و2.9.7: فواتير وديون الموردين، محرّر الفواتير، ملصقات المنتجات، معاينة مطابقة للطباعة، ترجمة الإيصال.
+
+> ملاحظة: النسخة المباشرة على الإنترنت (https) لا تستطيع الاتصال بمركز في شبكتك (قيد أمان في المتصفحات) — افتح عنوان المركز `http://IP:47800/` بدلاً منها.
 
 ---
 
@@ -96,7 +126,7 @@ sha256sum Matjari-2.9.5-x86_64.AppImage
 
 ## 📲 تثبيت Android APK
 
-1. حمِّل ملف `matjari-2.9.5-beta.apk`.
+1. حمِّل ملف `matjari-2.9.8-beta.apk`.
 2. فعِّل **"تثبيت من مصادر غير معروفة"** في إعدادات الهاتف.
 3. افتح الملف وثبِّته.
 
@@ -105,8 +135,8 @@ sha256sum Matjari-2.9.5-x86_64.AppImage
 ## 🐧 تشغيل Linux AppImage
 
 ```bash
-chmod +x Matjari-2.9.5-x86_64.AppImage
-./Matjari-2.9.5-x86_64.AppImage
+chmod +x Matjari-2.9.8-x86_64.AppImage
+./Matjari-2.9.8-x86_64.AppImage
 ```
 
 ---

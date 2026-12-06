@@ -63,7 +63,13 @@
 
     <!-- تسجيل Service Worker للعمل بدون إنترنت -->
     <script>
-      if ('serviceWorker' in navigator) {
+      // تطبيق أندرويد: ملفاته محلية أصلاً ⇒ لا Service Worker، ونحذف القديم وكاشه
+      // (كان يعرض الإصدار السابق بعد التحديث)
+      var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+      if (isNative && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); });
+        if (window.caches) caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); });
+      } else if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
           navigator.serviceWorker.register('./sw.js', { scope: './' })
             .then(reg => console.log('[SW] Registered:', reg.scope))

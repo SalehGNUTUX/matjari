@@ -143,6 +143,9 @@ When `settings.allowCartPriceEdit` is `true` and `currentUser.role === 'admin'`,
   - UI: `components/AuditSection.tsx` (search, section/device filters, CSV export).
 - **Known window:** two stale members that come back on the old key at the same time can exchange data in the old room until the hub hands them the new key (milliseconds).
 
+### Service worker (PWA)
+`public/sw.js` uses `CACHE_NAME = 'matjari-{version}'`. **Bump it on every release**: activate deletes older caches. Core files (navigation, `index.html`, `assets/index.js|css`) are network-first with a cache fallback; others are cache-first. Cross-origin and non-GET requests are not intercepted. Before 2.9.8 it was cache-first with a fixed name, so returning users kept the old build. `index.html` does not register it in the Capacitor app, and unregisters any old one and clears caches there, since assets are local.
+
 ### Auto backups
 `src/backup/auto-backup.ts` + `components/BackupSection.tsx`. Each device keeps its own copies.
 - **Storage:** IndexedDB DB `matjari-auto-backups`. A file copy goes to Electron `userData/backups` (IPC `backup-write/delete/dir/open-dir`, filename-guarded) or Android `Documents/Matjari/backups`.
