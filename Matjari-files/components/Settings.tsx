@@ -403,7 +403,7 @@ export const Settings: React.FC<SettingsProps> = ({
       <Settings2 size={32} className="text-primary" />
       {t.settings || 'الإعدادات'}
       </h1>
-      <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.8</p>
+      <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.9</p>
       </div>
       </div>
 
@@ -500,7 +500,7 @@ export const Settings: React.FC<SettingsProps> = ({
     <Settings2 size={32} className="text-primary" />
     {t.settings || 'الإعدادات'}
     </h1>
-    <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.8</p>
+    <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.9</p>
     </div>
     </div>
 

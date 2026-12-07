@@ -1,7 +1,9 @@
 /**
- * lan-sync — v2.9.8 (المرحلة 2: المزامنة عبر الشبكة المحلية)
+ * lan-sync — v2.9.8 (المرحلة 2: المزامنة عبر الشبكة المحلية) + v2.9.9 (أندرويد مركزاً، بلوتوث)
  *
- * • جهاز «مركز» (تطبيق لينكس) يشغّل خادماً مرحّلاً (sync-relay.js) على المنفذ 47800.
+ * • جهاز «مركز» (تطبيق لينكس: sync-relay.js، أو أندرويد: android-native/ بنفس البروتوكول)
+ *   يشغّل خادماً مرحّلاً على المنفذ 47800 (وأندرويد يستقبل أيضاً عبر البلوتوث).
+ * • في أندرويد كل الاتصالات أصلية (native-hub.ts) ⇒ لا مشكلة محتوى مختلط، والبلوتوث ممكن.
  * • باقي الأجهزة (أندرويد، لينكس آخر، متصفح على http://IP:47800/) تتصل به.
  * • تشفير طرفي: AES-GCM بمفتاح 128-bit يُنقل فقط عبر رمز الربط (QR أو كتابةً).
  *   الخادم يرى رسائل مشفّرة واسم غرفة = بصمة المفتاح، لا أكثر.
@@ -19,6 +21,7 @@ import { gcm } from '@noble/ciphers/aes';
 import { sha256 } from '@noble/hashes/sha256';
 import { x25519 } from '@noble/curves/ed25519';
 import { getDoc, LOCAL_ORIGIN, audit } from '../store/yjs-store';
+import { getNative, openSocket, SockLike } from './native-hub';
 
 export const SYNC_ORIGIN = Symbol('matjari-sync');
 export const DEFAULT_SYNC_PORT = 47800;
@@ -175,6 +178,9 @@ export const decodePairing = (text: string): PairingInfo | null => {
 };
 /** "192.168.1.5" أو "192.168.1.5:47800" ⇒ host:port */
 export const normalizeHost = (h: string, port = DEFAULT_SYNC_PORT): string => {
+  // بلوتوث: bt:AA:BB:CC:DD:EE:FF (عنوان الجهاز، بلا منفذ)
+  const bt = h.trim().match(/^bt:((?:[0-9a-f]{2}:){5}[0-9a-f]{2})$/i);
+  if (bt) return `bt:${bt[1].toUpperCase()}`;
   const s = h.trim().replace(/^(wss?|https?):\/\//, '').replace(/\/.*$/, '');
   if (!s) return '';
   return /:\d+$/.test(s) ? s : `${s}:${port}`;
@@ -207,8 +213,8 @@ export interface SyncStatus {
   peers: PeerInfo[];
   lastSyncAt?: number;
   error?: string;
-  /** للمركز: عناوين الشبكة والمنفذ */
-  hub?: { port: number; addresses: string[] };
+  /** للمركز: عناوين الشبكة والمنفذ، وهل يستقبل عبر البلوتوث (أندرويد) */
+  hub?: { port: number; addresses: string[]; bt?: boolean };
 }
 let status: SyncStatus = { state: 'off', peers: [] };
 const listeners = new Set<(s: SyncStatus) => void>();
@@ -220,7 +226,7 @@ export const getSyncStatus = () => status;
 export const onSyncStatus = (fn: (s: SyncStatus) => void) => { listeners.add(fn); fn(status); return () => { listeners.delete(fn); }; };
 
 // ─── المحرّك ─────────────────────────────────────────────────
-let ws: WebSocket | null = null;
+let ws: SockLike | null = null;
 let keyBytes: Uint8Array | null = null;
 let room = '';
 let cfg: SyncConfig | null = null;
@@ -234,7 +240,7 @@ const peers = new Map<string, PeerInfo>();
 let docUnsub: (() => void) | null = null;
 
 const send = (type: number, body: Uint8Array) => {
-  if (!ws || ws.readyState !== WebSocket.OPEN || !keyBytes) return;
+  if (!ws || ws.readyState !== 1 || !keyBytes) return;
   ws.send(seal(keyBytes, frame(type, body)));
 };
 const sendPresence = () => send(MSG_PRESENCE, new TextEncoder().encode(JSON.stringify({
@@ -295,12 +301,13 @@ const candidates = (): string[] => {
   return list;
 };
 
-const tryConnect = (host: string): Promise<WebSocket | null> => new Promise(resolve => {
+const tryConnect = (host: string): Promise<SockLike | null> => new Promise(resolve => {
   let done = false;
-  let sock: WebSocket;
-  try { sock = new WebSocket(`ws://${host}/`); } catch { resolve(null); return; }
+  let sock: SockLike;
+  try { sock = openSocket(host); } catch { resolve(null); return; }
   sock.binaryType = 'arraybuffer';
-  const t = setTimeout(() => { if (!done) { done = true; try { sock.close(); } catch {} resolve(null); } }, 4000);
+  // البلوتوث أبطأ في الاتصال
+  const t = setTimeout(() => { if (!done) { done = true; try { sock.close(); } catch {} resolve(null); } }, host.startsWith('bt:') ? 16000 : 4500);
   sock.onopen = () => { if (done) return; done = true; clearTimeout(t); resolve(sock); };
   sock.onerror = () => { if (done) return; done = true; clearTimeout(t); resolve(null); };
 });
@@ -327,6 +334,7 @@ const connectLoop = async () => {
       }
       handle(new Uint8Array(ev.data as ArrayBuffer));
     };
+    sock.onerror = null;
     sock.onclose = () => {
       if (ws !== sock) return;
       ws = null; peers.clear();
@@ -389,13 +397,13 @@ export const startSync = async (): Promise<void> => {
   running = true;
 
   if (cfg.role === 'hub') {
-    const api = (window as any).electronAPI;
-    if (!api?.syncHubStart) { emit({ state: 'error', error: 'تشغيل المركز متاح في تطبيق لينكس فقط' }); running = false; return; }
+    const api = hubApi();
+    if (!api) { emit({ state: 'error', error: 'تشغيل المركز متاح في تطبيق لينكس أو أندرويد فقط' }); running = false; return; }
     emit({ state: 'starting' });
-    const r = await api.syncHubStart({ port: cfg.port, name: cfg.groupName || '' });
+    const r = await api.start({ port: cfg.port, name: cfg.groupName || '' });
     if (!running || myGen !== gen) return;
     if (!r?.ok) { emit({ state: 'error', error: r?.error || 'تعذّر تشغيل خادم المزامنة' }); running = false; return; }
-    emit({ hub: { port: r.port, addresses: r.addresses } });
+    emit({ hub: { port: r.port, addresses: r.addresses || [], bt: !!r.bt } });
   }
 
   const onUpdate = (update: Uint8Array, origin: any) => {
@@ -465,14 +473,14 @@ export const revokeDevice = async (id: string): Promise<boolean> => {
 };
 
 /** المركز: الاستماع في الغرف القديمة — جهاز غير مسحوب يظهر هناك ⇒ يُسلَّم المفتاح الجديد */
-let legacySocks: WebSocket[] = [];
+let legacySocks: SockLike[] = [];
 const startLegacyListeners = () => {
   const c = cfg; if (!c || c.role !== 'hub' || !c.oldKeys?.length) return;
   const host = `127.0.0.1:${status.hub?.port || c.port}`;
   for (const oldCode of c.oldKeys) {
     const oldKey = fromB32(oldCode); if (!oldKey || oldKey.length !== 16) continue;
-    let sock: WebSocket;
-    try { sock = new WebSocket(`ws://${host}/`); } catch { continue; }
+    let sock: SockLike;
+    try { sock = openSocket(host); } catch { continue; }
     sock.binaryType = 'arraybuffer';
     sock.onopen = () => sock.send(JSON.stringify({ t: 'join', room: roomOf(oldKey) }));
     sock.onmessage = ev => {
@@ -524,7 +532,7 @@ const onPairMessage = (m: any) => {
 /** المركز: قبول أو رفض طلب انضمام. القبول يرسل رمز الربط مشفّراً للجهاز الطالب وحده */
 export const respondPairing = (cid: number, accept: boolean): boolean => {
   const r = pairReqs.get(cid); const pairing = accept ? currentPairing() : null;
-  if (!r || !ws || ws.readyState !== WebSocket.OPEN) return false;
+  if (!r || !ws || ws.readyState !== 1) return false;
   if (accept && !pairing) return false;
   const msg: any = { t: 'pair-res', cid, ok: accept };
   if (accept && pairing) {
@@ -539,14 +547,20 @@ export const respondPairing = (cid: number, accept: boolean): boolean => {
 };
 
 // ─── الاكتشاف ────────────────────────────────────────────────
-export interface FoundHub { host: string; name: string; rooms: string[]; pairing: boolean }
+export interface FoundHub { host: string; name: string; rooms: string[]; pairing: boolean; bt?: boolean }
+const parseHub = (host: string, j: any): FoundHub | null => {
+  if (j?.app !== 'matjari-hub') return null;
+  return { host, name: String(j.name || '').slice(0, 60), rooms: Array.isArray(j.rooms) ? j.rooms.map(String) : [], pairing: !!j.pairing, bt: !!j.bt };
+};
 const probe = async (host: string, ms = 1200): Promise<FoundHub | null> => {
+  const n = getNative();
+  if (n) { // أندرويد: من Java (الصفحة https لا تصل إلى http://IP)
+    try { const r = await n.probe({ host, ms }); return r.json ? parseHub(host, JSON.parse(r.json)) : null; } catch { return null; }
+  }
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
   try {
     const r = await fetch(`http://${host}/matjari-hub`, { signal: ctl.signal, cache: 'no-store' });
-    const j = await r.json();
-    if (j?.app !== 'matjari-hub') return null;
-    return { host, name: String(j.name || '').slice(0, 60), rooms: Array.isArray(j.rooms) ? j.rooms.map(String) : [], pairing: !!j.pairing };
+    return parseHub(host, await r.json());
   } catch { return null; } finally { clearTimeout(t); }
 };
 const COMMON_NETS = ['192.168.1', '192.168.0', '192.168.43', '192.168.100', '10.0.0', '192.168.8', '192.168.2', '172.20.10', '192.168.88', '10.0.1', '192.168.10'];
@@ -578,12 +592,13 @@ export const discoverHubs = async (opts: {
     pushNet(netOf(location.hostname));
   }
   // 2) العناوين المعروفة سابقاً
-  for (const x of opts.hints || []) { if (stop) break; const h = await probe(normalizeHost(x)); if (h) add(h); pushNet(netOf(x)); }
-  // 3) نداءات UDP (لينكس)
+  for (const x of opts.hints || []) { if (stop) break; if (x.startsWith('bt:')) continue; const h = await probe(normalizeHost(x)); if (h) add(h); pushNet(netOf(x)); }
+  // 3) نداءات UDP (لينكس / أندرويد)
   const api = (window as any).electronAPI;
-  if (!stop && api?.syncDiscover) {
+  const native = getNative();
+  if (!stop && (api?.syncDiscover || native)) {
     try {
-      const r = await api.syncDiscover(3500);
+      const r = api?.syncDiscover ? await api.syncDiscover(3500) : await native!.discover({ ms: 3500 });
       for (const b of r.hubs || []) { const h = await probe(b.host); if (h) add(h); }
       (r.addresses || []).forEach((a: string) => pushNet(netOf(a)));
     } catch {}
@@ -592,6 +607,14 @@ export const discoverHubs = async (opts: {
   // 4) مسح الشبكة (HTTP)
   (opts.nets || COMMON_NETS).forEach(pushNet);
   const port = DEFAULT_SYNC_PORT;
+  if (native) { // أندرويد: المسح في Java (أسرع، ولا يمرّ بقيود الصفحة)
+    const subs = await Promise.all([
+      native.addListener('scanFound', e => { try { const h = parseHub(e.host, JSON.parse(e.json)); if (h) { add(h); if (stop) native.scanStop(); } } catch {} }),
+      native.addListener('scanProgress', e => { opts.onProgress?.(e.done, e.total); if (opts.signal?.aborted) native.scanStop(); }),
+    ]);
+    try { await native.scan({ nets, port, ms: 1200 }); } finally { subs.forEach(s => s.remove()); }
+    return [...found.values()];
+  }
   const targets: string[] = [];
   for (const n of nets) for (let i = 1; i < 255; i++) targets.push(`${n}.${i}:${port}`);
   let idx = 0, done = 0;
@@ -607,11 +630,44 @@ export const discoverHubs = async (opts: {
   return [...found.values()];
 };
 
+/**
+ * أندرويد: المراكز بين أجهزة البلوتوث المقترنة (أندرويد مركز فقط).
+ * يطلب إذن البلوتوث وتشغيله عند الحاجة. كل جهاز يُسأل بالترتيب (قد يستغرق ثوانٍ لكل جهاز).
+ */
+export const discoverBtHubs = async (opts: { onFound?: (h: FoundHub) => void; onProgress?: (done: number, total: number) => void; signal?: { aborted: boolean } } = {}):
+  Promise<{ hubs: FoundHub[]; error?: 'unsupported' | 'denied' | 'off' | 'none' }> => {
+  const n = getNative();
+  if (!n) return { hubs: [], error: 'unsupported' };
+  let s = await n.btState();
+  if (!s.supported) return { hubs: [], error: 'unsupported' };
+  if (!s.permitted || !s.enabled) s = await n.btRequest();
+  if (!s.permitted) return { hubs: [], error: 'denied' };
+  if (!s.enabled) return { hubs: [], error: 'off' };
+  const { devices } = await n.btDevices();
+  if (!devices.length) return { hubs: [], error: 'none' };
+  const hubs: FoundHub[] = [];
+  let done = 0;
+  for (const d of devices) {
+    if (opts.signal?.aborted) break;
+    try {
+      const r = await n.btProbe({ address: d.address });
+      const h = r.json ? parseHub(`bt:${d.address.toUpperCase()}`, JSON.parse(r.json)) : null;
+      if (h) { if (!h.name) h.name = d.name; hubs.push(h); opts.onFound?.(h); }
+    } catch {}
+    opts.onProgress?.(++done, devices.length);
+  }
+  return { hubs };
+};
+export const canUseBluetooth = () => !!getNative();
+/** فتح إعدادات البلوتوث (لاقتران الهاتفين أول مرة) */
+export const openBtSettings = () => getNative()?.btSettings();
+
 /** عضو: إيجاد المركز الذي يخدم غرفتنا (بعد تغيّر عنوانه) */
 const findHubForRoom = async (r: string, hints: string[]): Promise<string | null> => {
   if (!canDiscover()) return null;
   const nets: string[] = [];
   hints.forEach(h => { const n = netOf(h); if (n && !nets.includes(n)) nets.push(n); });
+  if (!nets.length) return null; // بلوتوث فقط ⇒ لا مسح للشبكة
   const list = await discoverHubs({ hints: [], nets, stopWhen: h => h.rooms.includes(r) });
   return list.find(h => h.rooms.includes(r))?.host || null;
 };
@@ -623,8 +679,8 @@ const findHubForRoom = async (r: string, hints: string[]): Promise<string | null
 export const requestPairing = (host: string, onWait?: (code: string) => void, signal?: { aborted: boolean; cancel?: () => void }):
   Promise<{ ok: true; pairing: PairingInfo } | { ok: false; reason: string }> => new Promise(resolve => {
   const me = getIdentity();
-  let sock: WebSocket;
-  try { sock = new WebSocket(`ws://${host}/`); } catch { resolve({ ok: false, reason: 'unreachable' }); return; }
+  let sock: SockLike;
+  try { sock = openSocket(host); } catch { resolve({ ok: false, reason: 'unreachable' }); return; }
   let done = false;
   const finish = (r: any) => { if (done) return; done = true; try { sock.close(); } catch {} resolve(r); };
   if (signal) signal.cancel = () => finish({ ok: false, reason: 'cancelled' });
@@ -653,7 +709,7 @@ export const leaveGroup = async () => {
   const wasHub = cfg?.role === 'hub';
   stopSync();
   saveSyncConfig(null);
-  if (wasHub) { try { await (window as any).electronAPI?.syncHubStop?.(); } catch {} }
+  if (wasHub) { try { await hubApi()?.stop(); } catch {} }
 };
 
 /** إنشاء مجموعة جديدة: هذا الجهاز هو المركز */
@@ -675,4 +731,22 @@ export const currentPairing = (): string | null => {
   return encodePairing({ key: c.key, hosts: status.hub.addresses.map(a => `${a}:${status.hub!.port}`), groupName: c.groupName, hubPub: getIdentity().pub });
 };
 
-export const isHubCapable = () => !!(window as any).electronAPI?.syncHubStart;
+/** واجهة تشغيل المركز: تطبيق لينكس (Electron) أو أندرويد (MatjariHub) */
+const hubApi = (): { start: (o: { port: number; name: string }) => Promise<any>; stop: () => Promise<any> } | null => {
+  const api = (window as any).electronAPI;
+  if (api?.syncHubStart) return { start: o => api.syncHubStart(o), stop: () => api.syncHubStop?.() };
+  const n = getNative();
+  if (n) return {
+    start: async o => { try { await n.notifRequest(); } catch {} return n.hubStart(o); },
+    stop: () => n.hubStop(),
+  };
+  return null;
+};
+export const isHubCapable = () => !!hubApi();
+/** المركز (أندرويد): تشغيل استقبال البلوتوث بعد منح الإذن أو فتح البلوتوث */
+export const enableHubBluetooth = async (): Promise<boolean> => {
+  const n = getNative(); if (!n) return false;
+  const s = await n.btRequest();
+  if (s.hubListening) emit({ hub: status.hub ? { ...status.hub, bt: true } : status.hub });
+  return s.hubListening;
+};

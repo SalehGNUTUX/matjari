@@ -1,6 +1,6 @@
 {
   "name": "matjari-pos",
-  "version": "2.9.8",
+  "version": "2.9.9",
   "description": "نظام إدارة المبيعات الذكي - Smart POS for Small Business",
   "main": "main.js",
   "author": {
@@ -37,7 +37,8 @@
     "package:all": "npm run build:web && electron-builder --linux AppImage",
     "clean": "rimraf dist dist_electron android/app/src/main/assets/public",
     "generate-icons": "node scripts/generate-android-icons.js",
-    "patch-android": "node scripts/patch-android-manifest.js"
+    "patch-android": "node scripts/patch-android-manifest.js",
+    "package:linux:pkgs": "npm run build:web && electron-builder --linux deb rpm"
   },
   "dependencies": {
     "@capacitor/app": "^6.0.0",
@@ -117,6 +118,12 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "rpm",
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "category": "Office",
@@ -129,10 +136,22 @@
         "StartupWMClass": "Matjari",
         "Keywords": "POS;Sales;متجري;مبيعات"
       },
-      "artifactName": "Matjari-${version}-${arch}.${ext}"
+      "artifactName": "Matjari-${version}-${arch}.${ext}",
+      "maintainer": "Saleh GNUTUX <saleh@gnutux.com>",
+      "vendor": "Saleh GNUTUX",
+      "synopsis": "نظام إدارة المبيعات الذكي — Smart POS"
     },
     "appImage": {
       "artifactName": "Matjari-${version}-${arch}.AppImage"
+    },
+    "deb": {
+      "artifactName": "matjari_${version}_${arch}.${ext}",
+      "packageCategory": "office",
+      "priority": "optional"
+    },
+    "rpm": {
+      "artifactName": "matjari-${version}.${arch}.${ext}",
+      "packageCategory": "Applications/Office"
     }
   }
 }

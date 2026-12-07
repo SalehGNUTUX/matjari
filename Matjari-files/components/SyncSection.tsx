@@ -1,11 +1,11 @@
 /**
- * SyncSection — v2.9.8
- * المزامنة عبر الشبكة المحلية: إنشاء مجموعة (هذا الجهاز مركز)، الانضمام برمز QR
- * أو كتابةً، حالة الاتصال والأجهزة المتصلة.
+ * SyncSection — v2.9.8 / v2.9.9
+ * المزامنة عبر الشبكة المحلية: إنشاء مجموعة (هذا الجهاز مركز — لينكس أو أندرويد)، الانضمام برمز QR
+ * أو كتابةً أو بالبحث في الشبكة / البلوتوث، حالة الاتصال والأجهزة المتصلة.
  */
 import React, { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Wifi, WifiOff, QrCode, Keyboard, Server, LogOut, RefreshCw, Copy, Monitor, Smartphone, Globe, Ban, Search, Loader2 } from 'lucide-react';
+import { Wifi, WifiOff, QrCode, Keyboard, Server, LogOut, RefreshCw, Copy, Monitor, Smartphone, Globe, Ban, Search, Loader2, Bluetooth } from 'lucide-react';
 import { BarcodeScanner } from './BarcodeScanner';
 import { getStoreInfo, prepareJoin } from '../src/store/yjs-store';
 import {
@@ -14,6 +14,7 @@ import {
   getDeviceName, setDeviceName, detectPlatform, PairingInfo, DEFAULT_SYNC_PORT,
   listDevices, onDevicesChange, revokeDevice, getDeviceId,
   discoverHubs, requestPairing, canDiscover, FoundHub,
+  discoverBtHubs, canUseBluetooth, openBtSettings, enableHubBluetooth,
 } from '../src/sync/lan-sync';
 
 interface Props { t: any; storeName?: string }
@@ -53,6 +54,22 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
       signal: abort,
     });
     setFinding(false);
+  };
+  const [btHint, setBtHint] = useState(false);
+  const startBtFind = async () => {
+    setErr(''); setBtHint(false); setFound([]); setFinding(true); setProgress(0); abort.aborted = false;
+    const r = await discoverBtHubs({
+      onFound: h => setFound(l => [...(l || []), h]),
+      onProgress: (d, n) => setProgress(Math.round(d * 100 / n)),
+      signal: abort,
+    });
+    setFinding(false);
+    if (r.error) {
+      setFound(null);
+      setErr(({ denied: 'لم يُمنح إذن البلوتوث', off: 'شغّل البلوتوث ثم أعد المحاولة', unsupported: 'البلوتوث غير متاح على هذا الجهاز',
+        none: 'لا أجهزة مقترنة. اقرن هذا الهاتف بهاتف المركز من إعدادات البلوتوث أولاً' } as any)[r.error]);
+      if (r.error === 'none') setBtHint(true);
+    } else if (!r.hubs.length) setBtHint(true);
   };
   const stopFind = () => { abort.aborted = true; abort.cancel?.(); setFinding(false); setFound(null); setWaitCode(''); };
 
@@ -157,7 +174,9 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {isHubCapable() && (
                 <button onClick={create}
-                  title={t.sync_create_tip || 'هذا الجهاز يصبح المركز: باقي الأجهزة في نفس الشبكة تتصل به. يجب أن يبقى مفتوحاً أثناء العمل.'}
+                  title={t.sync_create_tip || (detectPlatform() === 'android'
+                    ? 'هذا الهاتف يصبح المركز: باقي الأجهزة تتصل به عبر Wi-Fi أو البلوتوث. يبقى يعمل في الخلفية مع إشعار دائم.'
+                    : 'هذا الجهاز يصبح المركز: باقي الأجهزة في نفس الشبكة تتصل به. يجب أن يبقى مفتوحاً أثناء العمل.')}
                   className="py-3 rounded-xl bg-primary text-white text-xs font-black flex items-center justify-center gap-2 active:scale-95">
                   <Server size={14} /> {t.sync_create || 'إنشاء مجموعة'}
                 </button>
@@ -172,6 +191,13 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
                 className="py-3 rounded-xl bg-gray-600 text-white text-xs font-black flex items-center justify-center gap-2 active:scale-95">
                 <Keyboard size={14} /> {t.sync_manual || 'انضمام بالرمز'}
               </button>
+              {canUseBluetooth() && (
+                <button onClick={startBtFind}
+                  title={t.sync_find_bt_tip || 'البحث عن هاتف مركز بين الأجهزة المقترنة بالبلوتوث — بلا شبكة Wi-Fi'}
+                  className="py-3 rounded-xl bg-blue-600 text-white text-xs font-black flex items-center justify-center gap-2 active:scale-95">
+                  <Bluetooth size={14} /> {t.sync_find_bt || 'البحث عبر البلوتوث'}
+                </button>
+              )}
               {canDiscover() && (
                 <button onClick={startFind}
                   title={t.sync_find_tip || 'البحث عن جهاز مركز في نفس الشبكة وطلب الانضمام إليه — يوافق المدير على المركز، دون كتابة رموز'}
@@ -203,9 +229,9 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
                     <button key={h.host} onClick={() => askJoin(h)} disabled={!h.pairing}
                       title={h.pairing ? (t.sync_ask_join_tip || 'يُرسَل طلب إلى المركز؛ يوافق المدير عليه هناك') : (t.sync_hub_closed || 'التطبيق على المركز غير مفتوح')}
                       className="w-full flex items-center gap-2 bg-white dark:bg-[#1e293b] rounded-xl px-3 py-2 text-xs dark:text-white disabled:opacity-50">
-                      <Server size={14} className="text-primary" />
+                      {h.host.startsWith('bt:') ? <Bluetooth size={14} className="text-blue-500" /> : <Server size={14} className="text-primary" />}
                       <span className="font-black">{h.name || (t.sync_group || 'المجموعة')}</span>
-                      <bdi dir="ltr" className="font-mono text-[10px] text-gray-500">{h.host.replace(`:${DEFAULT_SYNC_PORT}`, '')}</bdi>
+                      <bdi dir="ltr" className="font-mono text-[10px] text-gray-500">{h.host.startsWith('bt:') ? (t.sync_via_bt || 'بلوتوث') : h.host.replace(`:${DEFAULT_SYNC_PORT}`, '')}</bdi>
                       <span className="flex-1" />
                       <span className="text-[10px] font-black text-primary">{t.sync_ask_join || 'طلب الانضمام'}</span>
                     </button>
@@ -269,6 +295,12 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
                     <p dir="ltr" className="font-mono text-sm font-black tracking-wider break-all">{formatKeyCode(cfg.key)}</p>
                     <button onClick={() => navigator.clipboard?.writeText(pairing)}
                       className="text-[10px] font-black text-primary flex items-center gap-1"><Copy size={12} /> {t.sync_copy || 'نسخ رمز الربط'}</button>
+                    {cfg.role === 'hub' && detectPlatform() === 'android' && (
+                      st?.hub?.bt
+                        ? <p className="text-[10px] text-blue-600 font-black flex items-center gap-1" title={t.sync_hub_bt_tip || 'الهواتف المقترنة بهذا الهاتف تستطيع الانضمام والمزامنة عبر البلوتوث دون Wi-Fi'}><Bluetooth size={12} /> {t.sync_hub_bt_on || 'يستقبل عبر البلوتوث أيضاً'}</p>
+                        : <button onClick={() => enableHubBluetooth()} className="text-[10px] font-black text-blue-600 flex items-center gap-1"
+                            title={t.sync_hub_bt_tip || 'الهواتف المقترنة بهذا الهاتف تستطيع الانضمام والمزامنة عبر البلوتوث دون Wi-Fi'}><Bluetooth size={12} /> {t.sync_hub_bt_enable || 'تفعيل الاستقبال عبر البلوتوث'}</button>
+                    )}
                     {st?.hub && st.hub.addresses[0] && (
                       <p className="text-[10px] text-gray-500" title={t.sync_web_tip || 'أي متصفح في نفس الشبكة يفتح هذا العنوان ثم ينضم بالرمز — بلا تثبيت'}>
                         {t.sync_web || 'من متصفح'}: <bdi dir="ltr" className="font-mono">http://{st.hub.addresses[0]}:{st.hub.port}/</bdi>
@@ -320,6 +352,12 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
           )}
 
           {err && <p className="text-xs text-red-500 text-center mt-3">{err}</p>}
+          {btHint && !cfg && (
+            <button onClick={() => openBtSettings()} className="w-full mt-2 text-[11px] font-black text-blue-600 flex items-center justify-center gap-1"
+              title={t.sync_bt_pair_tip || 'افتح إعدادات البلوتوث على الهاتفين واقرنهما، ثم ابحث من جديد. يجب أن يكون المركز هاتف أندرويد والتطبيق مفتوح عليه.'}>
+              <Bluetooth size={12} /> {t.sync_bt_settings || 'إعدادات البلوتوث (اقتران الهاتفين)'}
+            </button>
+          )}
         </>
       )}
     </section>

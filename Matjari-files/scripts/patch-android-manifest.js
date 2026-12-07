@@ -27,6 +27,17 @@ const PERMISSIONS = [
   '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />',
   '    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />',
   '    <uses-permission android:name="android.permission.VIBRATE" />',
+  // v2.9.9: أندرويد كمركز مزامنة + البلوتوث
+  '    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />',
+  '    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />',
+  '    <uses-permission android:name="android.permission.WAKE_LOCK" />',
+  '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+  '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />',
+  '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+  '    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />',
+  '    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />',
+  '    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
+  '    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />',
 ];
 
 // أضف الصلاحيات غير الموجودة فقط (لا تكرار)
@@ -60,6 +71,28 @@ if (!xml.includes('usesCleartextTraffic')) {
 fs.writeFileSync(MANIFEST, xml, 'utf-8');
 console.log(`\n🎉 تم تحديث AndroidManifest.xml — أُضيف ${added} صلاحية جديدة`);
 console.log('الخطوة التالية: npx cap sync android && cd android && ./gradlew assembleDebug');
+
+// ── v2.9.9: خدمة المركز الأمامية + نسخ الكود الأصلي (android-native/) ──
+{
+  let x = fs.readFileSync(MANIFEST, 'utf-8');
+  if (!x.includes('.hub.HubService')) {
+    x = x.replace('</application>', `    <service android:name=".hub.HubService" android:exported="false" android:foregroundServiceType="connectedDevice" />\n    </application>`);
+    fs.writeFileSync(MANIFEST, x, 'utf-8');
+    console.log('  ✅ أُضيف: HubService (مركز المزامنة)');
+  }
+  const SRC = path.join(__dirname, '..', 'android-native');
+  const JAVA = path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java');
+  const copyDir = (from, to) => {
+    fs.mkdirSync(to, { recursive: true });
+    for (const f of fs.readdirSync(from)) {
+      const a = path.join(from, f), b = path.join(to, f);
+      if (fs.statSync(a).isDirectory()) copyDir(a, b); else fs.copyFileSync(a, b);
+    }
+  };
+  copyDir(path.join(SRC, 'java'), JAVA);
+  fs.copyFileSync(path.join(SRC, 'MainActivity.java'), path.join(JAVA, 'com', 'matjari', 'pos', 'MainActivity.java'));
+  console.log('  ✅ نُسخ الكود الأصلي: MatjariHub (مركز، بلوتوث، اتصالات)');
+}
 
 // ── إضافة intent-filter لفتح ملفات JSON (النسخ الاحتياطية) ──
 let xml2 = fs.readFileSync(MANIFEST, 'utf-8');

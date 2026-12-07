@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Matjari (متجري)** is an Arabic-first POS (Point of Sale) system built with React + TypeScript + Vite. It runs on three platforms from the same codebase:
 - **Web/PWA** — browser-based with Service Worker offline support
-- **Linux AppImage** — via Electron (`main.js` + `preload.js`)
+- **Linux AppImage / deb / rpm** — via Electron (`main.js` + `preload.js`)
 - **Android APK** — via Capacitor (`src/capacitor-bridge.ts`)
 
 ## Build Commands
@@ -31,8 +31,9 @@ bash build-apk.sh          # → android/app/build/outputs/apk/debug/app-debug.a
 npm run build:web && npx cap sync android
 cd android && ./gradlew assembleDebug
 
-# Linux AppImage
+# Linux AppImage / deb + rpm
 npm run package:linux      # → dist_electron/
+bash build-foss.sh pkgs    # deb + rpm → ../release/foss/{ver}/
 
 # Electron dev mode
 npm run electron:dev
@@ -87,11 +88,59 @@ When `settings.allowCartPriceEdit` is `true` and `currentUser.role === 'admin'`,
 **Store colors:** `getInvoiceColors(settings)` in `receipt-renderer.ts` is the single source for `invoiceColors` (arc/title/table/footer) — used by POS receipts (all 4 sizes) and InvoiceEditor. Defaults: arc `#f59e0b`, others `#0284c7`. All user text in receipt HTML goes through `escapeHTML`. The receipt font uses an absolute URL (`receiptFontURL()`) so it loads in srcdoc/blob iframes.
 
 ### Android-specific
-- `android-patches/MainActivity.java` replaces the generated file after `cap sync` — `build-apk.sh` handles this automatically.
+- `scripts/patch-android-manifest.js` (run by every build script after `cap sync`) copies `android-native/` (MainActivity + the `MatjariHub` plugin) into the generated `android/` and patches the manifest. `android-patches/MainActivity.java` is an old, unused copy.
 - The camera scanner (`BarcodeScanner.tsx`) uses `Html5Qrcode.start()` which correctly handles Capacitor WebView camera permissions.
 
 ### Electron-specific
 `main.js` handles IPC for print (writes HTML to temp file, opens with `xdg-open`/system browser) and file save dialogs. The preload script (`preload.js`) exposes `window.electronAPI`. Linux builds use SwiftShader to avoid GPU issues in AppImage.
+
+## v2.9.9 Additions
+
+### Android native sync layer (`android-native/` → APK)
+- **Source location:** Java sources live in the tracked `android-native/java/com/matjari/pos/hub/`. `android/` is ignored and generated. `scripts/patch-android-manifest.js`, which both build scripts run after `cap sync`, does the following:
+  - copies the sources and `android-native/MainActivity.java` (calls `registerPlugin(MatjariHubPlugin.class)` before `super.onCreate`);
+  - adds the `HubService` `<service foregroundServiceType="connectedDevice">`;
+  - adds these permissions: Wi-Fi state, multicast, wake lock, foreground service (+ connectedDevice), POST_NOTIFICATIONS, BLUETOOTH/ADMIN (≤30), BLUETOOTH_CONNECT.
+- **Pure-Java core (no Android imports, testable on the PC):**
+
+  | File | What it does |
+  |---|---|
+  | `Relay` | The blind relay. It speaks the `sync-relay.js` protocol exactly. It adds `{t:'info'}` → hubInfo for Bluetooth, where there is no HTTP. |
+  | `HubServer` | WebSocket server, `GET /matjari-hub` with CORS `*`, serving of the app's static files from APK assets `public/` (single-page fallback), UDP beacon every 3 s, ping every 15 s (drops a connection after 40 s of silence), and `attach(conn)` for Bluetooth connections. |
+  | `Conn` | Base class with a reader thread and a queued writer thread; a peer with more than 160 MB queued is dropped. |
+  | `WsConn` | RFC 6455 server and client, with handshake, fragmentation and masking; 64 MB maximum message size. |
+  | `FramedConn` | Bluetooth framing: `[op][len32][payload]` after a `MTJR1` hello. |
+  | `Discovery` | UDP listen, HTTP probe, and a parallel /24 scan. |
+  | `MiniJson` | Small JSON parser and writer (flat objects only). |
+- **Android-only parts:**
+  - `BtLink`: an *insecure* RFCOMM listener and client using the fixed UUID `6f1e8a62-3c55-4b9e-9d1a-4d6174a7a201`. Content is end-to-end encrypted and joining still needs admin approval. A 15 s guard limits connect + hello.
+  - `HubService`: a foreground notification plus a Wi-Fi lock. It is `START_NOT_STICKY`, because the app restarts the hub when it opens.
+  - `MatjariHubPlugin`: the Capacitor plugin `MatjariHub`. The hub instance is static, so it survives the Activity being recreated.
+- **Plugin API (JS: `src/sync/native-hub.ts`):**
+  - Hub: `hubStart/hubStop/hubInfo`.
+  - Discovery: `discover` (UDP; holds a multicast lock), `probe`, and `scan` (emits `scanFound` / `scanProgress`), plus `scanStop`.
+  - Sockets: `sockOpen/sockSend/sockClose`. They emit `sock {id, ev:'text'|'bin'|'close', data}`, with binary data in base64.
+  - Bluetooth: `btState/btRequest/btDevices` (bonded devices), `btProbe` and `btSettings`.
+  - `notifRequest`.
+- **JS integration (`lan-sync.ts`):**
+  - On Android, *every* socket goes through `openSocket(host)` → `NativeSock`, a WebSocket-shaped shim over the plugin. Reasons:
+    - the https://localhost page may be blocked from `ws://IP` as mixed content (`allowMixedContent` in `capacitor.config.ts` stays on as a fallback);
+    - Bluetooth is impossible from the page.
+  - `getNative()` returns null on web, Electron, or an APK without the plugin, so those keep the 2.9.8 code paths.
+  - `hubApi()` returns the Electron or native hub, so `isHubCapable()` is now true on Android too.
+  - Host format `bt:AA:BB:CC:DD:EE:FF`, kept as-is by `normalizeHost` (it used to be mistaken for host:port). On Android, `probe` and the network sweep run in Java.
+  - `discoverBtHubs()` probes the bonded devices one by one. `enableHubBluetooth()` asks for permission and turns on the adapter. `status.hub.bt` tells whether the hub listens over Bluetooth.
+- **UI (`SyncSection.tsx`):** adds a «البحث عبر البلوتوث» button (Android), a hint linking to Bluetooth settings for pairing, and the hub's Bluetooth state or an enable button. «إنشاء مجموعة» now shows on Android.
+- **Limits:**
+  - Bluetooth works Android ↔ Android only. The phones must be paired in system settings first, and the hub must be an Android phone with the app open or its service running.
+  - If the OS kills the process, the hub stops until the app is reopened.
+- **Tests (PC):**
+  - `android-native/test/RelayMain.java` runs the Java hub like `node sync-relay.js`, and the browser sync tests pass against it.
+  - `HubSelfTest.java` covers: beacon, scan, 5 MB messages, Bluetooth framing over TCP, and the native client against the Node relay.
+  - Build with: `javac --release 8 -d OUT android-native/java/com/matjari/pos/hub/{MiniJson,Relay,Conn,WsConn,FramedConn,HubServer,Discovery}.java android-native/test/*.java`
+
+### Linux packages
+electron-builder `linux.target` = AppImage (x64 + arm64), deb (x64) and rpm (x64). The artifacts are `matjari_{v}_amd64.deb` and `matjari-{v}.x86_64.rpm`. rpm needs `rpmbuild`. `bash build-foss.sh pkgs` builds deb + rpm only; `all` includes them.
 
 ## v2.9.8 Additions
 
