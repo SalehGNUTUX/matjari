@@ -3,10 +3,10 @@
 </div>
 
 # متجري | MATJARI POS
-### نظام إدارة المبيعات الذكي — v2.9.8 Beta
+### نظام إدارة المبيعات الذكي — v2.9.9 Beta
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://github.com/SalehGNUTUX/matjari/blob/main/LICENSE)
-[![Release](https://img.shields.io/badge/Release-v2.9.8--beta-green)](https://github.com/SalehGNUTUX/matjari/releases/tag/matjari-2.9.8-beta)
+[![Release](https://img.shields.io/badge/Release-v2.9.9--beta-green)](https://github.com/SalehGNUTUX/matjari/releases/tag/matjari-2.9.9-beta)
 
 ---
 
@@ -15,27 +15,52 @@
 | المنصة | الملف | SHA-256 | الحجم | الرابط |
 |--------|-------|---------|-------|--------|
 | 🌐 **Web / PWA** | تشغيل فوري | – | – | [النسخة المباشرة](https://salehgnutux.github.io/matjari/web/) |
-| 📱 **Android APK** | `matjari-2.9.8-beta.apk` | `96be611bc38a6e08a89f8a39edce191d0d3b8c093f07b02d9c968374ebc05087` | 12.8 MB | [تحميل APK](https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.8-beta/matjari-2.9.8-beta.apk) |
-| 🐧 **Linux AppImage (x86_64)** | `Matjari-2.9.8-x86_64.AppImage` | `2c0b66abe8ea0b32d9ab8089d140da6b43276754ae83661c9c94d5c59cc7a98c` | 120 MB | [تحميل AppImage](https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.8-beta/Matjari-2.9.8-x86_64.AppImage) |
+| 📱 **Android APK** | `matjari-2.9.9-beta.apk` | `7d9276f68af1e6d0bdd7161d4c24d48d41947a3567f1ebc40d262cf5f097083c` | 12.8 MB | [تحميل APK](https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.9-beta/matjari-2.9.9-beta.apk) |
+| 🐧 **Linux AppImage (x86_64)** | `Matjari-2.9.9-x86_64.AppImage` | `5219833e3d90d887857c1a7d99110dc69d573a439d062bfaf5625f753c274f9b` | 120 MB | [تحميل AppImage](https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.9-beta/Matjari-2.9.9-x86_64.AppImage) |
+| 🐧 **Debian / Ubuntu / Mint (deb)** | `matjari_2.9.9_amd64.deb` | `e3b1e0824f0bfde8b6ff0f737282ba273e2e965b8392221002cf0e6918999358` | 76.8 MB | [تحميل deb](https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.9-beta/matjari_2.9.9_amd64.deb) |
+| 🐧 **Fedora / openSUSE (rpm)** | `matjari-2.9.9.x86_64.rpm` | `b69c6e8f13cef0ba277eb37877b44868dd7ea551998f65f6bdca14597b8e3beb` | 77.3 MB | [تحميل rpm](https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.9-beta/matjari-2.9.9.x86_64.rpm) |
 
-> 📦 [جميع ملفات الإصدار](https://github.com/SalehGNUTUX/matjari/releases/tag/matjari-2.9.8-beta)
+> 📦 [جميع ملفات الإصدار](https://github.com/SalehGNUTUX/matjari/releases/tag/matjari-2.9.9-beta)
 
 <details>
 <summary>🔐 التحقق من SHA-256</summary>
 
 ```
-matjari-2.9.8-beta.apk:
-96be611bc38a6e08a89f8a39edce191d0d3b8c093f07b02d9c968374ebc05087
+matjari-2.9.9-beta.apk:
+7d9276f68af1e6d0bdd7161d4c24d48d41947a3567f1ebc40d262cf5f097083c
 
-Matjari-2.9.8-x86_64.AppImage:
-2c0b66abe8ea0b32d9ab8089d140da6b43276754ae83661c9c94d5c59cc7a98c
+Matjari-2.9.9-x86_64.AppImage:
+5219833e3d90d887857c1a7d99110dc69d573a439d062bfaf5625f753c274f9b
+
+matjari_2.9.9_amd64.deb:
+e3b1e0824f0bfde8b6ff0f737282ba273e2e965b8392221002cf0e6918999358
+
+matjari-2.9.9.x86_64.rpm:
+b69c6e8f13cef0ba277eb37877b44868dd7ea551998f65f6bdca14597b8e3beb
 ```
 
 ```bash
-sha256sum matjari-2.9.8-beta.apk
-sha256sum Matjari-2.9.8-x86_64.AppImage
+sha256sum -c SHA256SUMS.txt
 ```
 </details>
+
+---
+
+## 🆕 مستجدات الإصدار 2.9.9
+
+| الميزة | التفاصيل |
+|--------|---------|
+| **هاتف أندرويد مركزاً** | «إنشاء مجموعة» صار متاحاً على الهاتف: تتزامن معه الهواتف والحواسيب في نفس الشبكة، ويبقى يعمل في الخلفية مع إشعار دائم. أي متصفح في الشبكة يفتح `http://عنوان-الهاتف:47800/`. |
+| **المزامنة عبر البلوتوث** | الإعدادات ← المزامنة ← «البحث عبر البلوتوث» يجد هاتف المركز بين الأجهزة المقترنة، ثم يوافق المدير على الطلب. التشفير نفسه، وتجمع المجموعة أجهزة Wi-Fi وبلوتوث معاً. (أندرويد ↔ أندرويد، بعد اقتران الهاتفين من إعدادات البلوتوث.) |
+| **حزم deb و rpm** | تثبيت أصلي على ديبيان وأوبونتو ومينت وفيدورا وأوبن سوزي، إضافةً إلى AppImage. |
+| **اتصال أمتن من أندرويد** | اتصالات المزامنة والبحث في الشبكة على أندرويد صارت أصلية، فلا تمنعها قيود متصفح التطبيق، والبحث أسرع. |
+
+```bash
+# deb
+sudo apt install ./matjari_2.9.9_amd64.deb
+# rpm
+sudo dnf install ./matjari-2.9.9.x86_64.rpm
+```
 
 ---
 
@@ -191,7 +216,7 @@ sha256sum Matjari-2.9.8-x86_64.AppImage
 
 ## 📲 تثبيت Android APK
 
-1. حمِّل ملف `matjari-2.9.8-beta.apk`.
+1. حمِّل ملف `matjari-2.9.9-beta.apk`.
 2. فعِّل **"تثبيت من مصادر غير معروفة"** في إعدادات الهاتف.
 3. افتح الملف وثبِّته.
 
@@ -200,8 +225,8 @@ sha256sum Matjari-2.9.8-x86_64.AppImage
 ## 🐧 تشغيل Linux AppImage
 
 ```bash
-chmod +x Matjari-2.9.8-x86_64.AppImage
-./Matjari-2.9.8-x86_64.AppImage
+chmod +x Matjari-2.9.9-x86_64.AppImage
+./Matjari-2.9.9-x86_64.AppImage
 ```
 
 ---

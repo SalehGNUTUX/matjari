@@ -3,11 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes, viewport-fit=cover">
-<meta name="description" content="متجري — نظام نقطة بيع مفتوح المصدر مع ماسح ضوئي تلقائي مستمر، أسعار متعددة، QR للمنتجات، ويعمل على GNU/Linux و Android والويب">
-<title>متجري | MATJARI POS — الإصدار 2.9.8 | حر مفتوح المصدر</title>
+<meta name="description" content="متجري — نظام نقطة بيع مفتوح المصدر: ماسح ضوئي مستمر، أسعار متعددة، مزامنة الأجهزة عبر الشبكة المحلية والبلوتوث، ويعمل على GNU/Linux (AppImage / deb / rpm) و Android والويب">
+<title>متجري | MATJARI POS — الإصدار 2.9.9 | حر مفتوح المصدر</title>
 <!-- Favicon -->
 <link rel="icon" type="image/png" href="https://github.com/SalehGNUTUX/matjari/blob/main/Matjari-icon.png?raw=true">
 <link rel="apple-touch-icon" href="https://github.com/SalehGNUTUX/matjari/blob/main/Matjari-icon.png?raw=true">
+<!-- أيقونات Font Awesome Free 6 (مستضافة مع الموقع — site-assets/fontawesome، الترخيص فيها) -->
+<link rel="stylesheet" href="site-assets/fontawesome/css/all.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
 <style>
@@ -593,6 +595,16 @@
     position: relative;
     z-index: 1;
   }
+  /* أيقونات Font Awesome */
+  .feature-icon i { font-size: 1.35rem; color: var(--primary); }
+  .download-card-icon i { font-size: 2rem; }
+  .platform-chip i { color: var(--primary); font-size: 0.95em; }
+  .btn-primary i, .btn-outline i, .nav-btn i, .nav-link i { font-size: 1em; }
+  .mock-product-img i { font-size: 1.6rem; color: var(--text3); }
+  .roadmap-dot i { font-size: 1rem; }
+  .roadmap-dot.done i { color: var(--success); }
+  .roadmap-dot.todo i { color: var(--text3); }
+  .cl-title i { color: var(--primary); margin-inline-end: 6px; }
   .roadmap-dot.done { background: rgba(34,197,94,.15); border: 2px solid rgba(34,197,94,.4); }
   .roadmap-dot.wip { background: rgba(59,130,246,.15); border: 2px solid rgba(59,130,246,.4); animation: glow 2s infinite; }
   .roadmap-dot.todo { background: var(--bg2); border: 2px solid var(--bg3); }
@@ -754,20 +766,20 @@
       <a href="#changelog" class="nav-link">الجديد</a>
       <a href="#features" class="nav-link">المميزات</a>
       <a href="#roadmap" class="nav-link">خارطة الطريق</a>
-      <a href="https://github.com/SalehGNUTUX/matjari" target="_blank" rel="noopener" class="nav-link">GitHub</a>
-      <a href="#download" class="nav-btn">تحميل v2.9.8</a>
+      <a href="https://github.com/SalehGNUTUX/matjari" target="_blank" rel="noopener" class="nav-link"><i class="fa-brands fa-github" aria-hidden="true"></i> GitHub</a>
+      <a href="#download" class="nav-btn"><i class="fa-solid fa-download" aria-hidden="true"></i> تحميل v2.9.9</a>
     </div>
   </div>
 </nav>
 
 <section class="hero">
-  <div class="hero-badge"><span class="hero-badge-dot"></span>الإصدار 2.9.8 Beta — مزامنة الأجهزة في الشبكة المحلية، نسخ احتياطية تلقائية، وسجل العمليات</div>
+  <div class="hero-badge"><span class="hero-badge-dot"></span>الإصدار 2.9.9 Beta — الهاتف مركزاً للمزامنة، المزامنة عبر البلوتوث، وحزم deb و rpm</div>
   <h1>نظام نقاط بيع <span class="accent">حر مفتوح المصدر</span></h1>
   <p class="hero-sub">برنامج مفتوح المصدر لإدارة المبيعات، يعمل على <strong>GNU/Linux</strong> و<strong>Android</strong> والويب — بدون اشتراك، بدون سحابة، بياناتك ملكك.</p>
   <div class="hero-actions">
-    <a href="https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.8-beta/matjari-2.9.8-beta.apk" class="btn-primary">📱 تحميل APK Android</a>
-    <a href="https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.8-beta/Matjari-2.9.8-x86_64.AppImage" class="btn-outline">🐧 تحميل Linux AppImage</a>
-    <a href="https://salehgnutux.github.io/matjari/web/" class="btn-outline">🌐 النسخة المباشرة</a>
+    <a href="https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.9-beta/matjari-2.9.9-beta.apk" class="btn-primary"><i class="fa-brands fa-android" aria-hidden="true"></i> تحميل APK Android</a>
+    <a href="#download" class="btn-outline"><i class="fa-brands fa-linux" aria-hidden="true"></i> تحميل لينكس (AppImage · deb · rpm)</a>
+    <a href="https://salehgnutux.github.io/matjari/web/" class="btn-outline"><i class="fa-solid fa-globe" aria-hidden="true"></i> النسخة المباشرة</a>
   </div>
   <div class="hero-stats">
     <div class="stat"><span class="stat-num">10+</span><span class="stat-label">أقسام متكاملة</span></div>
@@ -778,33 +790,38 @@
 </section>
 
 <div class="platforms">
-  <div class="platform-chip">🐧 GNU/Linux AppImage</div>
-  <div class="platform-chip">📱 Android APK</div>
-  <div class="platform-chip">🌐 Web / PWA</div>
-  <div class="platform-chip">🇲🇦 العربية</div>
-  <div class="platform-chip">🇬🇧 English</div>
-  <div class="platform-chip">🇫🇷 Français</div>
-  <div class="platform-chip">🔒 GPL v3.0</div>
-  <div class="platform-chip">⚡ Live Scanner</div>
-  <div class="platform-chip">🏷️ أسعار متعددة</div>
-  <div class="platform-chip">🔄 مزامنة الأجهزة</div>
+  <div class="platform-chip"><i class="fa-brands fa-linux" aria-hidden="true"></i> GNU/Linux AppImage</div>
+  <div class="platform-chip"><i class="fa-brands fa-debian" aria-hidden="true"></i> Debian / Ubuntu .deb</div>
+  <div class="platform-chip"><i class="fa-brands fa-fedora" aria-hidden="true"></i> Fedora / openSUSE .rpm</div>
+  <div class="platform-chip"><i class="fa-brands fa-android" aria-hidden="true"></i> Android APK</div>
+  <div class="platform-chip"><i class="fa-solid fa-globe" aria-hidden="true"></i> Web / PWA</div>
+  <div class="platform-chip"><i class="fa-solid fa-language" aria-hidden="true"></i> العربية</div>
+  <div class="platform-chip"><i class="fa-solid fa-language" aria-hidden="true"></i> English</div>
+  <div class="platform-chip"><i class="fa-solid fa-language" aria-hidden="true"></i> Français</div>
+  <div class="platform-chip"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> GPL v3.0</div>
+  <div class="platform-chip"><i class="fa-solid fa-barcode" aria-hidden="true"></i> Live Scanner</div>
+  <div class="platform-chip"><i class="fa-solid fa-tags" aria-hidden="true"></i> أسعار متعددة</div>
+  <div class="platform-chip"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> مزامنة الأجهزة</div>
+  <div class="platform-chip"><i class="fa-brands fa-bluetooth-b" aria-hidden="true"></i> بلوتوث</div>
 </div>
 
 <section id="changelog" class="changelog-section">
   <div class="section-center">
-    <div class="section-tag">مستجدات الإصدار 2.9.8</div>
-    <h2>أجهزتك كلها على نفس البيانات</h2>
-    <p class="section-desc">مزامنة محلية مشفّرة، نسخ احتياطية تلقائية، وسجل كامل للعمليات</p>
+    <div class="section-tag">مستجدات الإصدار 2.9.9</div>
+    <h2>الهاتف يكفي مركزاً — حتى بلا Wi-Fi</h2>
+    <p class="section-desc">أندرويد مركزاً للمزامنة، البلوتوث بين الهواتف، وحزم لينكس الأصلية</p>
   </div>
   <div class="changelog-grid">
-    <div class="cl-card new"><div class="cl-header"><span class="cl-badge new">ميزة جديدة</span><span class="cl-title">مزامنة الأجهزة في الشبكة المحلية</span></div><div class="cl-desc">حاسوب لينكس يصبح «مركزاً» والهواتف والحواسيب الأخرى تتزامن معه لحظياً، دون إنترنت ودون سحابة. التعديل دون اتصال يُرسل تلقائياً عند العودة.</div></div>
-    <div class="cl-card new"><div class="cl-header"><span class="cl-badge new">ميزة جديدة</span><span class="cl-title">الانضمام بضغطة</span></div><div class="cl-desc">«البحث في الشبكة» يجد المركز تلقائياً، ثم يوافق المدير على الطلب برمز تحقق من 6 أرقام — أو امسح رمز QR. يجد الأجهزة المركز حتى لو تغيّر عنوانه.</div></div>
-    <div class="cl-card security"><div class="cl-header"><span class="cl-badge security">أمان</span><span class="cl-title">تشفير طرفي وإدارة الأجهزة</span></div><div class="cl-desc">كل البيانات المتبادلة مشفّرة (AES-GCM). قائمة بأجهزة المجموعة، وسحب صلاحية أي جهاز مع تغيير مفتاح المجموعة تلقائياً.</div></div>
-    <div class="cl-card new"><div class="cl-header"><span class="cl-badge new">ميزة جديدة</span><span class="cl-title">سجل العمليات</span></div><div class="cl-desc">كل إضافة أو تعديل أو حذف بأسماء العناصر، مع المستخدم والجهاز والوقت؛ بحث وتصفية وتصدير CSV.</div></div>
-    <div class="cl-card new"><div class="cl-header"><span class="cl-badge new">ميزة جديدة</span><span class="cl-title">نسخ احتياطية تلقائية وسلة</span></div><div class="cl-desc">نسخة بعد كل عملية أو كل ساعة أو يومياً، حذف تلقائي للقديم (أسبوع/شهر/سنة) وسلة يمكن الاسترجاع منها.</div></div>
-    <div class="cl-card new"><div class="cl-header"><span class="cl-badge new">ميزة جديدة</span><span class="cl-title">تخزين أمتن</span></div><div class="cl-desc">البيانات في قاعدة محلية (IndexedDB) بدل التخزين البسيط، مع نقل تلقائي محقَّق ونسخة أمان قبله.</div></div>
+    <div class="cl-card new"><div class="cl-header"><span class="cl-badge new">ميزة جديدة</span><span class="cl-title"><i class="fa-solid fa-mobile-screen" aria-hidden="true"></i>هاتف أندرويد مركزاً</span></div><div class="cl-desc">«إنشاء مجموعة» صار متاحاً على الهاتف: تتزامن معه الهواتف والحواسيب في نفس الشبكة، ويبقى يعمل في الخلفية مع إشعار دائم. ويفتح أي متصفح في الشبكة التطبيقَ من عنوان الهاتف مباشرة.</div></div>
+    <div class="cl-card new"><div class="cl-header"><span class="cl-badge new">ميزة جديدة</span><span class="cl-title"><i class="fa-brands fa-bluetooth-b" aria-hidden="true"></i>المزامنة عبر البلوتوث</span></div><div class="cl-desc">«البحث عبر البلوتوث» يجد هاتف المركز بين الأجهزة المقترنة، ثم يوافق المدير على الطلب. التشفير نفسه، ويمكن أن تجمع المجموعة أجهزة Wi-Fi وأجهزة بلوتوث معاً.</div></div>
+    <div class="cl-card new"><div class="cl-header"><span class="cl-badge new">ميزة جديدة</span><span class="cl-title"><i class="fa-brands fa-linux" aria-hidden="true"></i>حزم deb و rpm</span></div><div class="cl-desc">تثبيت أصلي على ديبيان وأوبونتو ومينت (deb) وفيدورا وأوبن سوزي (rpm)، إضافةً إلى AppImage.</div></div>
+    <div class="cl-card fix"><div class="cl-header"><span class="cl-badge fix">تحسين</span><span class="cl-title"><i class="fa-solid fa-plug" aria-hidden="true"></i>اتصال أمتن من أندرويد</span></div><div class="cl-desc">اتصالات المزامنة والبحث في الشبكة على أندرويد صارت تجري في طبقة أصلية، فلا تمنعها قيود متصفح التطبيق، والبحث أسرع.</div></div>
+    <div class="cl-card new"><div class="cl-header"><span class="cl-badge new">2.9.8</span><span class="cl-title">مزامنة الأجهزة في الشبكة المحلية</span></div><div class="cl-desc">حاسوب لينكس يصبح «مركزاً» والهواتف والحواسيب الأخرى تتزامن معه لحظياً، دون إنترنت ودون سحابة. التعديل دون اتصال يُرسل تلقائياً عند العودة.</div></div>
+    <div class="cl-card new"><div class="cl-header"><span class="cl-badge new">2.9.8</span><span class="cl-title">الانضمام بضغطة</span></div><div class="cl-desc">«البحث في الشبكة» يجد المركز تلقائياً، ثم يوافق المدير على الطلب برمز تحقق من 6 أرقام — أو امسح رمز QR. يجد الأجهزة المركز حتى لو تغيّر عنوانه.</div></div>
+    <div class="cl-card security"><div class="cl-header"><span class="cl-badge security">2.9.8 · أمان</span><span class="cl-title">تشفير طرفي وإدارة الأجهزة</span></div><div class="cl-desc">كل البيانات المتبادلة مشفّرة (AES-GCM). قائمة بأجهزة المجموعة، وسحب صلاحية أي جهاز مع تغيير مفتاح المجموعة تلقائياً.</div></div>
+    <div class="cl-card new"><div class="cl-header"><span class="cl-badge new">2.9.8</span><span class="cl-title">سجل العمليات</span></div><div class="cl-desc">كل إضافة أو تعديل أو حذف بأسماء العناصر، مع المستخدم والجهاز والوقت؛ بحث وتصفية وتصدير CSV.</div></div>
+    <div class="cl-card new"><div class="cl-header"><span class="cl-badge new">2.9.8</span><span class="cl-title">نسخ احتياطية تلقائية وسلة</span></div><div class="cl-desc">نسخة بعد كل عملية أو كل ساعة أو يومياً، حذف تلقائي للقديم (أسبوع/شهر/سنة) وسلة يمكن الاسترجاع منها.</div></div>
     <div class="cl-card new"><div class="cl-header"><span class="cl-badge new">2.9.6 – 2.9.7</span><span class="cl-title">الموردون ومحرّر الفواتير</span></div><div class="cl-desc">فواتير وديون الموردين، محرّر فواتير احترافي A4/A5 بألوان المتجر، طباعة ملصق المنتج، والمعاينة مطابقة للمطبوع.</div></div>
-    <div class="cl-card fix"><div class="cl-header"><span class="cl-badge fix">إصلاح</span><span class="cl-title">رمز QR في الفاتورة واسم ملف PDF</span></div><div class="cl-desc">يظهر رمز QR في كل الفواتير، و«حفظ كـ PDF» يسمّي الملف برقم المبيعة. مؤقت التراجع صار دائرة تتلاشى مع العدّ.</div></div>
   </div>
 </section>
 
@@ -818,7 +835,7 @@
     <div class="section-center"><div class="section-tag">معاينة التطبيق</div><h2>واجهة عصرية<br>مع دعم الأسعار المتعددة</h2></div>
     <div class="preview-window">
       <div class="preview-titlebar"><div class="title-dots"><div class="title-dot" style="background:#ef4444"></div><div class="title-dot" style="background:#f59e0b"></div><div class="title-dot" style="background:#22c55e"></div></div><span class="title-bar-text">MATJARI | متجري — نقطة البيع</span></div>
-      <div class="preview-content"><div class="mock-pos"><div><div class="mock-search"><span class="mock-search-text">ابحث باسم السلعة أو الباركود...</span></div><div class="mock-products"><div class="mock-product"><div class="mock-product-img">🐱</div><div class="mock-product-name">طعام قطط</div><div class="mock-product-price">تجزئة: 22</div><div style="font-size:9px;color:var(--text3)">جملة: 18</div></div><div class="mock-product"><div class="mock-product-img">🧴</div><div class="mock-product-name">شامبو</div><div class="mock-product-price">تجزئة: 60</div><div style="font-size:9px;color:var(--text3)">تقسيط: 65</div></div><div class="mock-product"><div class="mock-product-img">🦜</div><div class="mock-product-name">بذور طيور</div><div class="mock-product-price">جملة: 170</div></div><div class="mock-product"><div class="mock-product-img">🐟</div><div class="mock-product-name">طعام سمك</div><div class="mock-product-price">تجزئة: 35</div></div></div></div><div class="mock-cart"><div class="mock-cart-header"><span class="mock-cart-title">سلة المبيعات</span><span class="mock-cart-badge">3</span></div><div class="mock-cart-item"><div class="mock-cart-item-info"><div class="mock-cart-item-name">طعام قطط (جملة)</div><div class="mock-cart-item-price">MAD 18</div></div><div class="mock-qty"><button class="mock-qty-btn">−</button><span>2</span><button class="mock-qty-btn">+</button></div></div><div class="mock-cart-item"><div class="mock-cart-item-info"><div class="mock-cart-item-name">شامبو (تقسيط)</div><div class="mock-cart-item-price">MAD 65</div></div><div class="mock-qty"><button class="mock-qty-btn">−</button><span>1</span><button class="mock-qty-btn">+</button></div></div><div class="mock-total"><div class="mock-total-num">MAD 101.00</div></div><div class="mock-btn">✓ إتمام البيع</div></div></div></div></div>
+      <div class="preview-content"><div class="mock-pos"><div><div class="mock-search"><span class="mock-search-text">ابحث باسم السلعة أو الباركود...</span></div><div class="mock-products"><div class="mock-product"><div class="mock-product-img"><i class="fa-solid fa-cat" aria-hidden="true"></i></div><div class="mock-product-name">طعام قطط</div><div class="mock-product-price">تجزئة: 22</div><div style="font-size:9px;color:var(--text3)">جملة: 18</div></div><div class="mock-product"><div class="mock-product-img"><i class="fa-solid fa-pump-soap" aria-hidden="true"></i></div><div class="mock-product-name">شامبو</div><div class="mock-product-price">تجزئة: 60</div><div style="font-size:9px;color:var(--text3)">تقسيط: 65</div></div><div class="mock-product"><div class="mock-product-img"><i class="fa-solid fa-dove" aria-hidden="true"></i></div><div class="mock-product-name">بذور طيور</div><div class="mock-product-price">جملة: 170</div></div><div class="mock-product"><div class="mock-product-img"><i class="fa-solid fa-fish" aria-hidden="true"></i></div><div class="mock-product-name">طعام سمك</div><div class="mock-product-price">تجزئة: 35</div></div></div></div><div class="mock-cart"><div class="mock-cart-header"><span class="mock-cart-title">سلة المبيعات</span><span class="mock-cart-badge">3</span></div><div class="mock-cart-item"><div class="mock-cart-item-info"><div class="mock-cart-item-name">طعام قطط (جملة)</div><div class="mock-cart-item-price">MAD 18</div></div><div class="mock-qty"><button class="mock-qty-btn">−</button><span>2</span><button class="mock-qty-btn">+</button></div></div><div class="mock-cart-item"><div class="mock-cart-item-info"><div class="mock-cart-item-name">شامبو (تقسيط)</div><div class="mock-cart-item-price">MAD 65</div></div><div class="mock-qty"><button class="mock-qty-btn">−</button><span>1</span><button class="mock-qty-btn">+</button></div></div><div class="mock-total"><div class="mock-total-num">MAD 101.00</div></div><div class="mock-btn"><i class="fa-solid fa-check" aria-hidden="true"></i> إتمام البيع</div></div></div></div></div>
     </div>
   </div>
 </section>
@@ -826,27 +843,28 @@
 <section id="features">
   <div class="section-center"><div class="section-tag">المميزات</div><h2>كل ما تحتاجه في مكان واحد</h2></div>
   <div class="features-grid">
-    <div class="feature-card"><div class="feature-icon">🛒</div><div class="feature-title">نقطة بيع متكاملة</div><div class="feature-desc">مسح باركود تلقائي مستمر، سلة مبيعات، خصومات، طرق دفع متعددة، طباعة فاتورة مع QR تسلسلي.</div></div>
-    <div class="feature-card"><div class="feature-icon">📦</div><div class="feature-title">إدارة المخزون</div><div class="feature-desc">إضافة وتعديل المنتجات، جلب معلومات تلقائي عبر الباركود، <strong>توليد وطباعة QR للمنتج</strong>.</div></div>
-    <div class="feature-card"><div class="feature-icon">🏷️</div><div class="feature-title">أسعار متعددة</div><div class="feature-desc">تجزئة، جملة، نصف جملة، تقسيط — تفعيل ما يناسب متجرك.</div></div>
-    <div class="feature-card"><div class="feature-icon">💳</div><div class="feature-title">تتبع الديون</div><div class="feature-desc">ديون الزبائن، دفعات جزئية، تنبيهات التأخر، سجل كامل.</div></div>
-    <div class="feature-card"><div class="feature-icon">⭐</div><div class="feature-title">حاسبة الزكاة</div><div class="feature-desc">حسب المذاهب الأربعة، نصاب ذهب وفضة، تذكير الحول.</div></div>
-    <div class="feature-card"><div class="feature-icon">📊</div><div class="feature-title">لوحة التحكم</div><div class="feature-desc">إحصائيات المبيعات، رسوم بيانية، أكثر المنتجات مبيعاً.</div></div>
-    <div class="feature-card"><div class="feature-icon">🔒</div><div class="feature-title">صلاحيات متقدمة</div><div class="feature-desc">صلاحية تعديل سعر السلة للموظف، تسجيل خروج تلقائي، حوار تأكيد على أندرويد.</div></div>
-    <div class="feature-card"><div class="feature-icon">🔄</div><div class="feature-title">مزامنة الأجهزة</div><div class="feature-desc">في الشبكة المحلية، مشفّرة طرفياً، مع إدارة الأجهزة وسجل العمليات ونسخ احتياطية تلقائية.</div></div>
-    <div class="feature-card"><div class="feature-icon">🌐</div><div class="feature-title">ثلاث منصات</div><div class="feature-desc">يعمل على GNU/Linux و Android والويب — رمز واحد، تجربة واحدة.</div></div>
+    <div class="feature-card"><div class="feature-icon"><i class="fa-solid fa-cart-shopping" aria-hidden="true"></i></div><div class="feature-title">نقطة بيع متكاملة</div><div class="feature-desc">مسح باركود تلقائي مستمر، سلة مبيعات، خصومات، طرق دفع متعددة، طباعة فاتورة مع QR تسلسلي.</div></div>
+    <div class="feature-card"><div class="feature-icon"><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i></div><div class="feature-title">إدارة المخزون</div><div class="feature-desc">إضافة وتعديل المنتجات، جلب معلومات تلقائي عبر الباركود، <strong>توليد وطباعة QR للمنتج</strong>.</div></div>
+    <div class="feature-card"><div class="feature-icon"><i class="fa-solid fa-tags" aria-hidden="true"></i></div><div class="feature-title">أسعار متعددة</div><div class="feature-desc">تجزئة، جملة، نصف جملة، تقسيط — تفعيل ما يناسب متجرك.</div></div>
+    <div class="feature-card"><div class="feature-icon"><i class="fa-solid fa-hand-holding-dollar" aria-hidden="true"></i></div><div class="feature-title">تتبع الديون</div><div class="feature-desc">ديون الزبائن، دفعات جزئية، تنبيهات التأخر، سجل كامل.</div></div>
+    <div class="feature-card"><div class="feature-icon"><i class="fa-solid fa-hand-holding-heart" aria-hidden="true"></i></div><div class="feature-title">حاسبة الزكاة</div><div class="feature-desc">حسب المذاهب الأربعة، نصاب ذهب وفضة، تذكير الحول.</div></div>
+    <div class="feature-card"><div class="feature-icon"><i class="fa-solid fa-chart-line" aria-hidden="true"></i></div><div class="feature-title">لوحة التحكم</div><div class="feature-desc">إحصائيات المبيعات، رسوم بيانية، أكثر المنتجات مبيعاً.</div></div>
+    <div class="feature-card"><div class="feature-icon"><i class="fa-solid fa-user-shield" aria-hidden="true"></i></div><div class="feature-title">صلاحيات متقدمة</div><div class="feature-desc">صلاحية تعديل سعر السلة للموظف، تسجيل خروج تلقائي، حوار تأكيد على أندرويد.</div></div>
+    <div class="feature-card"><div class="feature-icon"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i></div><div class="feature-title">مزامنة الأجهزة</div><div class="feature-desc">عبر الشبكة المحلية أو البلوتوث، والمركز حاسوب أو هاتف؛ مشفّرة طرفياً، مع إدارة الأجهزة وسجل العمليات ونسخ احتياطية تلقائية.</div></div>
+    <div class="feature-card"><div class="feature-icon"><i class="fa-solid fa-layer-group" aria-hidden="true"></i></div><div class="feature-title">ثلاث منصات</div><div class="feature-desc">يعمل على GNU/Linux (AppImage و deb و rpm) و Android والويب — رمز واحد، تجربة واحدة.</div></div>
   </div>
 </section>
 
 <section id="roadmap" style="background:var(--bg)">
   <div class="section-center"><div class="section-tag">خارطة الطريق</div><h2>ما وصلنا إليه وما نطمح إليه</h2></div>
   <div class="roadmap-grid">
-    <div class="roadmap-item"><div class="roadmap-dot done">✓</div><div class="roadmap-content"><div class="roadmap-title"><span class="badge-done">مكتمل — v2.9.4</span>Live Scanner تلقائي وطباعة عالية الجودة</div><div class="roadmap-desc">مسح مستمر بدون زر، Overlay احترافي، scale:4 للطباعة.</div></div></div>
-    <div class="roadmap-item"><div class="roadmap-dot done">✓</div><div class="roadmap-content"><div class="roadmap-title"><span class="badge-done">مكتمل — v2.9.5</span>أسعار متعددة + QR للمنتجات + صلاحيات محسّنة</div><div class="roadmap-desc">أربعة أنواع بيع، QR مخصص، شعار المتجر، دعم HID، صلاحية تعديل السعر، تسجيل خروج تلقائي.</div></div></div>
-    <div class="roadmap-item"><div class="roadmap-dot done">✓</div><div class="roadmap-content"><div class="roadmap-title"><span class="badge-done">مكتمل — v2.9.6 / v2.9.7</span>الموردون ومحرّر الفواتير</div><div class="roadmap-desc">فواتير وديون الموردين، محرّر فواتير A4/A5، ملصقات المنتجات، معاينة مطابقة للطباعة.</div></div></div>
-    <div class="roadmap-item"><div class="roadmap-dot done">✓</div><div class="roadmap-content"><div class="roadmap-title"><span class="badge-done">مكتمل — v2.9.8</span>مزامنة الشبكة المحلية</div><div class="roadmap-desc">مركز على لينكس، اكتشاف تلقائي، تشفير طرفي، إدارة الأجهزة، سجل العمليات، نسخ احتياطية تلقائية.</div></div></div>
-    <div class="roadmap-item"><div class="roadmap-dot todo">○</div><div class="roadmap-content"><div class="roadmap-title"><span class="badge-soon">قريباً</span>المزامنة عبر الإنترنت وأندرويد كمركز</div><div class="roadmap-desc">خادم وسيط عبر الإنترنت، اتصال مباشر بين الأجهزة، وطبقة أصلية لأندرويد (شبكة وبلوتوث).</div></div></div>
-    <div class="roadmap-item"><div class="roadmap-dot todo">○</div><div class="roadmap-content"><div class="roadmap-title"><span class="badge-soon">الهدف — v3.0</span>الإصدار المستقر الكامل</div><div class="roadmap-desc">توثيق شامل، أداء محسّن، استقرار كامل.</div></div></div>
+    <div class="roadmap-item"><div class="roadmap-dot done"><i class="fa-solid fa-check" aria-hidden="true"></i></div><div class="roadmap-content"><div class="roadmap-title"><span class="badge-done">مكتمل — v2.9.4</span>Live Scanner تلقائي وطباعة عالية الجودة</div><div class="roadmap-desc">مسح مستمر بدون زر، Overlay احترافي، scale:4 للطباعة.</div></div></div>
+    <div class="roadmap-item"><div class="roadmap-dot done"><i class="fa-solid fa-check" aria-hidden="true"></i></div><div class="roadmap-content"><div class="roadmap-title"><span class="badge-done">مكتمل — v2.9.5</span>أسعار متعددة + QR للمنتجات + صلاحيات محسّنة</div><div class="roadmap-desc">أربعة أنواع بيع، QR مخصص، شعار المتجر، دعم HID، صلاحية تعديل السعر، تسجيل خروج تلقائي.</div></div></div>
+    <div class="roadmap-item"><div class="roadmap-dot done"><i class="fa-solid fa-check" aria-hidden="true"></i></div><div class="roadmap-content"><div class="roadmap-title"><span class="badge-done">مكتمل — v2.9.6 / v2.9.7</span>الموردون ومحرّر الفواتير</div><div class="roadmap-desc">فواتير وديون الموردين، محرّر فواتير A4/A5، ملصقات المنتجات، معاينة مطابقة للطباعة.</div></div></div>
+    <div class="roadmap-item"><div class="roadmap-dot done"><i class="fa-solid fa-check" aria-hidden="true"></i></div><div class="roadmap-content"><div class="roadmap-title"><span class="badge-done">مكتمل — v2.9.8</span>مزامنة الشبكة المحلية</div><div class="roadmap-desc">مركز على لينكس، اكتشاف تلقائي، تشفير طرفي، إدارة الأجهزة، سجل العمليات، نسخ احتياطية تلقائية.</div></div></div>
+    <div class="roadmap-item"><div class="roadmap-dot done"><i class="fa-solid fa-check" aria-hidden="true"></i></div><div class="roadmap-content"><div class="roadmap-title"><span class="badge-done">مكتمل — v2.9.9</span>أندرويد مركزاً والبلوتوث</div><div class="roadmap-desc">طبقة أصلية لأندرويد: الهاتف مركز للمزامنة، البلوتوث بين الهواتف، وحزم deb و rpm للينكس.</div></div></div>
+    <div class="roadmap-item"><div class="roadmap-dot todo"><i class="fa-regular fa-circle" aria-hidden="true"></i></div><div class="roadmap-content"><div class="roadmap-title"><span class="badge-soon">قريباً</span>المزامنة عبر الإنترنت</div><div class="roadmap-desc">خادم وسيط عبر الإنترنت واتصال مباشر بين الأجهزة البعيدة.</div></div></div>
+    <div class="roadmap-item"><div class="roadmap-dot todo"><i class="fa-regular fa-circle" aria-hidden="true"></i></div><div class="roadmap-content"><div class="roadmap-title"><span class="badge-soon">الهدف — v3.0</span>الإصدار المستقر الكامل</div><div class="roadmap-desc">توثيق شامل، أداء محسّن، استقرار كامل.</div></div></div>
   </div>
 </section>
 
@@ -854,8 +872,8 @@
   <div class="section-center"><div class="section-tag">التقنيات</div><h2>مبني بأفضل الأدوات</h2></div>
   <div class="tech-grid">
     <div class="tech-chip">React 18</div><div class="tech-chip">TypeScript</div><div class="tech-chip">Vite 5</div>
-    <div class="tech-chip">Tailwind CSS</div><div class="tech-chip">Electron 28</div><div class="tech-chip">Capacitor 6</div>
-    <div class="tech-chip">jsQR</div><div class="tech-chip">html2canvas</div><div class="tech-chip">GPL v3.0</div>
+    <div class="tech-chip">Tailwind CSS</div><div class="tech-chip">Electron 30</div><div class="tech-chip">Capacitor 6</div>
+    <div class="tech-chip">Y.js</div><div class="tech-chip">jsQR</div><div class="tech-chip">html2canvas</div><div class="tech-chip">GPL v3.0</div>
   </div>
 </section>
 
@@ -864,22 +882,30 @@
   <h2>ابدأ اليوم</h2>
   <p class="section-desc">متجري حر ومفتوح المصدر — متوفر على جميع المنصات</p>
   <div class="download-cards">
-    <a href="https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.8-beta/matjari-2.9.8-beta.apk" class="download-card"><div class="download-card-icon">📱</div><div class="download-card-title">Android APK</div><div class="download-card-size">v2.9.8 Beta · 12.8 MB</div><div class="checksum">SHA-256: 96be611bc38a...</div></a>
-    <a href="https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.8-beta/Matjari-2.9.8-x86_64.AppImage" class="download-card"><div class="download-card-icon">🐧</div><div class="download-card-title">Linux AppImage</div><div class="download-card-size">v2.9.8 Beta · 120 MB</div><div class="checksum">SHA-256: 2c0b66abe8ea...</div></a>
-    <a href="https://salehgnutux.github.io/matjari/web/" class="download-card"><div class="download-card-icon">🌐</div><div class="download-card-title">النسخة المباشرة</div><div class="download-card-size">تشغيل فوري</div><div class="download-card-platform">أي متصفح حديث</div></a>
-    <a href="https://github.com/SalehGNUTUX/matjari/releases" class="download-card"><div class="download-card-icon">⭐</div><div class="download-card-title">جميع الإصدارات</div><div class="download-card-size">GitHub Releases</div><div class="download-card-platform">GPL v3.0</div></a>
+    <a href="https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.9-beta/matjari-2.9.9-beta.apk" class="download-card"><div class="download-card-icon"><i class="fa-brands fa-android" aria-hidden="true"></i></div><div class="download-card-title">Android APK</div><div class="download-card-size">v2.9.9 Beta · 12.8 MB</div><div class="checksum">SHA-256: 7d9276f68af1...</div></a>
+    <a href="https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.9-beta/Matjari-2.9.9-x86_64.AppImage" class="download-card"><div class="download-card-icon"><i class="fa-brands fa-linux" aria-hidden="true"></i></div><div class="download-card-title">Linux AppImage</div><div class="download-card-size">v2.9.9 Beta · 120 MB</div><div class="checksum">SHA-256: 5219833e3d90...</div></a>
+    <a href="https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.9-beta/matjari_2.9.9_amd64.deb" class="download-card"><div class="download-card-icon"><i class="fa-brands fa-debian" aria-hidden="true"></i></div><div class="download-card-title">حزمة deb</div><div class="download-card-size">v2.9.9 Beta · 76.8 MB</div><div class="download-card-platform">Debian · Ubuntu · Mint</div><div class="checksum">SHA-256: e3b1e0824f0b...</div></a>
+    <a href="https://github.com/SalehGNUTUX/matjari/releases/download/matjari-2.9.9-beta/matjari-2.9.9.x86_64.rpm" class="download-card"><div class="download-card-icon"><i class="fa-brands fa-fedora" aria-hidden="true"></i></div><div class="download-card-title">حزمة rpm</div><div class="download-card-size">v2.9.9 Beta · 77.3 MB</div><div class="download-card-platform">Fedora · openSUSE</div><div class="checksum">SHA-256: b69c6e8f13ce...</div></a>
+    <a href="https://salehgnutux.github.io/matjari/web/" class="download-card"><div class="download-card-icon"><i class="fa-solid fa-globe" aria-hidden="true"></i></div><div class="download-card-title">النسخة المباشرة</div><div class="download-card-size">تشغيل فوري</div><div class="download-card-platform">أي متصفح حديث</div></a>
+    <a href="https://github.com/SalehGNUTUX/matjari/releases" class="download-card"><div class="download-card-icon"><i class="fa-brands fa-github" aria-hidden="true"></i></div><div class="download-card-title">جميع الإصدارات</div><div class="download-card-size">GitHub Releases</div><div class="download-card-platform">GPL v3.0</div></a>
   </div>
-  <details style="margin-top:20px;color:rgba(255,255,255,0.8);font-size:12px"><summary>🔐 التحقق من SHA-256</summary><pre style="direction:ltr;text-align:left;background:rgba(0,0,0,0.2);padding:8px;border-radius:12px;margin-top:8px">
-matjari-2.9.8-beta.apk:
-96be611bc38a6e08a89f8a39edce191d0d3b8c093f07b02d9c968374ebc05087
+  <details style="margin-top:20px;color:rgba(255,255,255,0.8);font-size:12px"><summary><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> التحقق من SHA-256</summary><pre style="direction:ltr;text-align:left;background:rgba(0,0,0,0.2);padding:8px;border-radius:12px;margin-top:8px">
+matjari-2.9.9-beta.apk:
+7d9276f68af1e6d0bdd7161d4c24d48d41947a3567f1ebc40d262cf5f097083c
 
-Matjari-2.9.8-x86_64.AppImage:
-2c0b66abe8ea0b32d9ab8089d140da6b43276754ae83661c9c94d5c59cc7a98c
+Matjari-2.9.9-x86_64.AppImage:
+5219833e3d90d887857c1a7d99110dc69d573a439d062bfaf5625f753c274f9b
+
+matjari_2.9.9_amd64.deb:
+e3b1e0824f0bfde8b6ff0f737282ba273e2e965b8392221002cf0e6918999358
+
+matjari-2.9.9.x86_64.rpm:
+b69c6e8f13cef0ba277eb37877b44868dd7ea551998f65f6bdca14597b8e3beb
 </pre></details>
 </section>
 
 <footer>
-  <div class="footer-inner"><div class="footer-logo">متجري <span>POS</span></div><div class="footer-desc">نظام نقاط بيع حر مفتوح المصدر — للأبد</div><div class="footer-links"><a href="https://github.com/SalehGNUTUX/matjari" target="_blank" class="footer-link">GitHub</a><a href="https://github.com/SalehGNUTUX/matjari/releases" target="_blank" class="footer-link">الإصدارات</a><a href="https://github.com/SalehGNUTUX/matjari/issues" target="_blank" class="footer-link">الإبلاغ عن مشكلة</a><a href="https://github.com/SalehGNUTUX/matjari/blob/main/LICENSE" target="_blank" class="footer-link">الترخيص GPL v3</a></div><div class="footer-copy">صُنع بـ ❤️ بواسطة SalehGNUTUX — 2026 · الإصدار 2.9.8 Beta</div></div>
+  <div class="footer-inner"><div class="footer-logo">متجري <span>POS</span></div><div class="footer-desc">نظام نقاط بيع حر مفتوح المصدر — للأبد</div><div class="footer-links"><a href="https://github.com/SalehGNUTUX/matjari" target="_blank" class="footer-link">GitHub</a><a href="https://github.com/SalehGNUTUX/matjari/releases" target="_blank" class="footer-link">الإصدارات</a><a href="https://github.com/SalehGNUTUX/matjari/issues" target="_blank" class="footer-link">الإبلاغ عن مشكلة</a><a href="https://github.com/SalehGNUTUX/matjari/blob/main/LICENSE" target="_blank" class="footer-link">الترخيص GPL v3</a></div><div class="footer-copy">صُنع بـ <i class="fa-solid fa-heart" aria-hidden="true"></i> بواسطة SalehGNUTUX — 2026 · الإصدار 2.9.9 Beta</div></div>
 </footer>
 
 </body>
