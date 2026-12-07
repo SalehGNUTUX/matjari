@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { askConfirm } from './PasswordDialog';
 import { CountdownRing } from './CountdownRing';
 import {
   Package, Plus, Trash2, Edit2, Lock, ImageIcon,
@@ -473,7 +474,7 @@ export const Inventory: React.FC<InventoryProps> = ({
       autoFocus
       />
       <div className="flex gap-3">
-      <button onClick={() => { if(deletePass === currentUser.password) executeDelete(isConfirmingDelete.ids); else alert(t.wrong_password || 'خطأ في الرمز'); }} className="flex-[2] bg-red-500 text-white py-4 rounded-2xl font-black shadow-lg">
+      <button onClick={() => { if(deletePass === currentUser.password) executeDelete(isConfirmingDelete.ids); else { alert(t.wrong_password || 'خطأ في الرمز'); setDeletePass(''); } }} className="flex-[2] bg-red-500 text-white py-4 rounded-2xl font-black shadow-lg">
       {t.delete || 'حذف'}
       </button>
       <button onClick={() => setIsConfirmingDelete(null)} className="flex-1 bg-gray-100 dark:bg-gray-800 dark:text-white py-4 rounded-2xl">
@@ -960,7 +961,7 @@ export const Inventory: React.FC<InventoryProps> = ({
       </div>
       <div className="flex gap-3 mt-8">
       <button
-      onClick={() => {
+      onClick={async () => {
         if(!formData.name || !formData.price) return alert(t.required_fields || 'الاسم والسعر مطلوبان');
         // Duplicate check - same barcode or same name
         if (!editingProduct) {
@@ -971,7 +972,7 @@ export const Inventory: React.FC<InventoryProps> = ({
             return;
           }
           if (dupName) {
-            if (!window.confirm((t.duplicate_name || 'يوجد منتج بنفس الاسم') + ': ' + dupName.name + '\n' + (t.continue_anyway || 'هل تريد المتابعة؟'))) return;
+            if (!await askConfirm((t.duplicate_name || 'يوجد منتج بنفس الاسم') + ': ' + dupName.name + '\n' + (t.continue_anyway || 'هل تريد المتابعة؟'))) return;
           }
         }
         if(editingProduct) setProducts(products.map(p => p.id === editingProduct.id ? {...p, ...formData} as any : p));

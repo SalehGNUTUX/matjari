@@ -94,6 +94,28 @@ When `settings.allowCartPriceEdit` is `true` and `currentUser.role === 'admin'`,
 ### Electron-specific
 `main.js` handles IPC for print (writes HTML to temp file, opens with `xdg-open`/system browser) and file save dialogs. The preload script (`preload.js`) exposes `window.electronAPI`. Linux builds use SwiftShader to avoid GPU issues in AppImage.
 
+## v2.9.10 Additions (first stable release; tag `matjari-2.9.10`, no `-beta`)
+
+- **In-app updates:**
+  - `updater.js` (Electron, IPC via `preload.js`) and `components/UpdateSection.tsx` check GitHub Releases. Pre-releases are opt-in through `localStorage['matjari_update_prerelease']`.
+  - Linux: the download resumes with Range requests and is verified against the release's `SHA256SUMS.txt`. **That file must list the renamed release asset names.** It then installs in the same format the app was installed in: an AppImage replaces itself, deb/rpm go through pkexec.
+  - Android: plugin `appInfo / fetchText / updateDownload / updateInstall / openUrl`, downloading to `cache/updates`.
+  - The app version comes from `package.json` through the Vite define `__APP_VERSION__`.
+- **Sync (`lan-sync.ts`):**
+  - Approved devices are stored in `Y.Map 'approved'`; updates from unapproved devices are rejected.
+  - Per-device modes in `Y.Map 'syncModes'` (`both` / `send` / `receive`), plus `MSG_MODES`.
+  - A sync-supervisor role.
+  - The join code / QR carries hub addresses only, never the key. Joining is always by admin approval.
+  - `MSG_UPDATE_FROM` tags updates with the sending device; the old format is still sent for 2.9.9 peers.
+  - `src/sync/sync-journal.ts` (IndexedDB, local only) + `components/SyncJournalPanel.tsx`: per-device sent/received log and undo (`UNDO_ORIGIN`).
+- **Settings as tiles:** `components/SettingsTiles.tsx` (`SETTINGS_TILES`, `SettingsGrid`, `useSettingsPage`). Settings edits are a draft until «حفظ التغييرات».
+- **About and share:** `AboutSection` and `ShareAppSection` are in the same file. Android `shareApk` copies `ApplicationInfo.sourceDir` to `cache/share` and shares it through FileProvider.
+- **Dialogs:** `components/PasswordDialog.tsx` provides `askPassword` / `askConfirm` / `askChoice` and replaces `window.alert`. Never use native `prompt()`/`confirm()`: Electron's `prompt()` returns null.
+- **Branding:**
+  - `Logo` accepts `image` (store logo) and `name` (store name).
+  - `src/app-icon.ts` → `APP_ICON_DATA_URL` is the default logo on receipts and invoices.
+  - Font Awesome is vendored in `vendor/fontawesome`.
+
 ## v2.9.9 Additions
 
 ### Android native sync layer (`android-native/` → APK)

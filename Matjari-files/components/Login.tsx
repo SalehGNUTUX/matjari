@@ -32,6 +32,7 @@ export const Login: React.FC<LoginProps> = ({ users, onLogin, initialLanguage = 
       onLogin(user, selectedLanguage);
     } else {
       setError(t.invalid_credentials || 'خطأ في اسم المستخدم أو كلمة المرور');
+      setPassword('');
     }
   };
 

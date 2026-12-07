@@ -12,6 +12,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   backupDelete: (name) => ipcRenderer.invoke('backup-delete', name),
   backupDir: () => ipcRenderer.invoke('backup-dir'),
   backupOpenDir: () => ipcRenderer.invoke('backup-open-dir'),
+  updateCheck: (opts) => ipcRenderer.invoke('update-check', opts),
+  updateDownload: () => ipcRenderer.invoke('update-download'),
+  updateCancel: () => ipcRenderer.invoke('update-cancel'),
+  updateInstall: (file) => ipcRenderer.invoke('update-install', file),
+  updateRestart: () => ipcRenderer.invoke('update-restart'),
+  updateReveal: (file) => ipcRenderer.invoke('update-reveal', file),
+  openExternal: (url) => ipcRenderer.invoke('open-external', url),
+  getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  onUpdateProgress: (cb) => { const h = (_e, p) => cb(p); ipcRenderer.on('update-progress', h); return () => ipcRenderer.removeListener('update-progress', h); },
   on: (channel, cb) => {
     const valid = ['print-completed', 'print-failed', 'update-available'];
     if (valid.includes(channel)) ipcRenderer.on(channel, (e, ...a) => cb(e, ...a));

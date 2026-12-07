@@ -3,6 +3,7 @@
  * حالة التخزين (Y.js / IndexedDB) + تنزيل نسخة ما قبل الترحيل + التراجع إليها.
  */
 import React, { useEffect, useState } from 'react';
+import { askAdminPassword, askConfirm } from './PasswordDialog';
 import { Database, Download, RotateCcw } from 'lucide-react';
 import { getStoreInfo, getMigrationBackup, restoreMigrationBackup, StoreInfo } from '../src/store/yjs-store';
 
@@ -28,10 +29,8 @@ export const StorageSection: React.FC<Props> = ({ t }) => {
   };
 
   const rollback = async () => {
-    const pass = prompt(t.storage_rollback_pass || '🔒 كلمة مرور المدير لاسترجاع بيانات ما قبل التحديث:');
-    if (pass === null) return;
-    if (!(window as any).__matjariValidateAdminPass?.(pass)) { setMsg(t.wrong_password || 'كلمة المرور خاطئة'); return; }
-    if (!window.confirm(t.storage_rollback_confirm || '⚠️ ستُستبدل البيانات الحالية ببيانات ما قبل التحديث إلى 2.9.8. كل ما سُجّل بعد التحديث سيُفقد. متابعة؟')) return;
+    if (!(await askAdminPassword(t.storage_rollback_pass || '🔒 كلمة مرور المدير لاسترجاع بيانات ما قبل التحديث:'))) return;
+    if (!await askConfirm(t.storage_rollback_confirm || '⚠️ ستُستبدل البيانات الحالية ببيانات ما قبل التحديث إلى 2.9.8. كل ما سُجّل بعد التحديث سيُفقد. متابعة؟')) return;
     setBusy(true);
     const ok = await restoreMigrationBackup();
     setBusy(false);

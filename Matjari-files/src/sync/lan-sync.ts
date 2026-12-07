@@ -22,6 +22,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { x25519 } from '@noble/curves/ed25519';
 import { getDoc, LOCAL_ORIGIN, audit } from '../store/yjs-store';
 import { getNative, openSocket, SockLike } from './native-hub';
+import { SyncFrom, startJournal, noteBlocked } from './sync-journal';
 
 export const SYNC_ORIGIN = Symbol('matjari-sync');
 export const DEFAULT_SYNC_PORT = 47800;
@@ -35,6 +36,8 @@ const MSG_UPDATE = 1;    // تحديث Y.js
 const MSG_PRESENCE = 2;  // { id, name, platform, role }
 const MSG_SV_REPLY = 3;  // متجه حالة رداً على MSG_SV (لا يُطلب رد بمتجه)
 const MSG_REKEY = 4;     // { epoch, env: { deviceId: base64(مفتاح جديد مشفّر لهذا الجهاز) } }
+const MSG_UPDATE_FROM = 5; // v2.9.10: [طول المعرّف][معرّف الجهاز المرسِل][تحديث Y.js]
+const MSG_MODES = 6;     // v2.9.10: صلاحيات المزامنة { deviceId: { m, at, by } } — تُقبل دائماً
 
 // ─── الإعداد المحفوظ على هذا الجهاز ───────────────────────────
 export type SyncRole = 'hub' | 'member';
@@ -77,7 +80,7 @@ const pairKey = (myPriv: Uint8Array, theirPubHex: string): Uint8Array =>
   sha256(new Uint8Array([...new TextEncoder().encode('matjari-env-v1:'), ...x25519.getSharedSecret(myPriv, fromHex(theirPubHex))])).slice(0, 16);
 
 // ─── سجلّ الأجهزة (داخل Y.Doc — يُزامَن) ──────────────────────
-export interface DeviceRecord { id: string; name: string; platform: string; role: string; pub: string; firstSeen: number; lastSeen: number }
+export interface DeviceRecord { id: string; name: string; platform: string; role: string; pub: string; firstSeen: number; lastSeen: number; cids?: number[] }
 export interface RevokedRecord { at: number; by: string; name: string }
 export const listDevices = (): Array<DeviceRecord & { revoked?: RevokedRecord }> => {
   const doc = getDoc(); if (!doc) return [];
@@ -96,11 +99,108 @@ const registerSelf = () => {
   const doc = getDoc(); if (!doc || !cfg) return;
   const m = doc.getMap<DeviceRecord>('devices');
   const id = getDeviceId(); const cur = m.get(id); const now = Date.now();
+  // clientID لهذه الجلسة في Y.js ⇒ تُنسب السجلات لكاتبها حتى لو وصلت عبر جهاز آخر
+  const cids = [doc.clientID, ...(cur?.cids || []).filter(c => c !== doc.clientID)].slice(0, 30);
   const next: DeviceRecord = { id, name: getDeviceName(), platform: detectPlatform(), role: cfg.role, pub: getIdentity().pub,
-    firstSeen: cur?.firstSeen || now, lastSeen: now };
-  if (cur && cur.name === next.name && cur.platform === next.platform && cur.role === next.role && cur.pub === next.pub && now - cur.lastSeen < 3600000) return;
+    firstSeen: cur?.firstSeen || now, lastSeen: now, cids };
+  if (cur && cur.name === next.name && cur.platform === next.platform && cur.role === next.role && cur.pub === next.pub
+    && cur.cids?.[0] === doc.clientID && now - cur.lastSeen < 3600000) return;
   doc.transact(() => m.set(id, next), LOCAL_ORIGIN);
 }
+
+// ─── الأجهزة المعتمدة (v2.9.10) ──────────────────────────────
+// لا يتصل جهاز دون موافقة المدير: المركز يسجّل كل جهاز قبِله في Y.Map «approved».
+// تحديثات جهاز غير معتمد تُرفض عند كل الأجهزة. (مجموعة أنشأها مركز أقدم ⇒ الخريطة فارغة ⇒ لا تقييد)
+export interface ApprovedRecord { at: number; by: string; name: string }
+const approvedMap = () => getDoc()?.getMap<ApprovedRecord>('approved');
+export const isApproved = (id: string): boolean => {
+  const m = approvedMap();
+  return !m || m.size === 0 || m.has(id) || id === getDeviceId();
+};
+export const approveDevice = (id: string, name: string) => {
+  const doc = getDoc(); if (!doc || !id) return;
+  doc.transact(() => doc.getMap<ApprovedRecord>('approved').set(id, { at: Date.now(), by: getDeviceName(), name: name.slice(0, 40) }), LOCAL_ORIGIN);
+};
+/** المركز عند التشغيل: الأجهزة الموجودة قبل 2.9.10 تُعدّ معتمدة (انضمّت بموافقة أو برمز المدير) */
+const migrateApproved = () => {
+  const doc = getDoc(); const m = approvedMap(); if (!doc || !m) return;
+  const rv = doc.getMap('revoked');
+  doc.transact(() => {
+    if (!m.has(getDeviceId())) m.set(getDeviceId(), { at: Date.now(), by: getDeviceName(), name: getDeviceName() });
+    listDevices().forEach(d => { if (!m.has(d.id) && !rv.has(d.id)) m.set(d.id, { at: Date.now(), by: 'migration', name: d.name }); });
+  }, LOCAL_ORIGIN);
+};
+/** أجهزة غير معتمدة ظهرت (على المركز) */
+const strangers = new Map<string, { id: string; name: string; platform: string; at: number }>();
+const strangerListeners = new Set<(l: Array<{ id: string; name: string; platform: string; at: number }>) => void>();
+export const onStrangers = (fn: (l: Array<{ id: string; name: string; platform: string; at: number }>) => void) => {
+  strangerListeners.add(fn); fn([...strangers.values()]); return () => { strangerListeners.delete(fn); };
+};
+const emitStrangers = () => strangerListeners.forEach(f => f([...strangers.values()]));
+export const dismissStranger = (id: string) => { strangers.delete(id); emitStrangers(); };
+
+// ─── صلاحيات المزامنة لكل جهاز (v2.9.10) ──────────────────────
+/** both: يرسل ويستقبل (الافتراضي) · send: يرسل فقط · receive: يستقبل فقط */
+export type SyncMode = 'both' | 'send' | 'receive';
+export interface ModeRecord { m: SyncMode; at: number; by: string }
+const MODES_KEY = 'matjari_sync_modes';
+const modeListeners = new Set<() => void>();
+export const onModesChange = (fn: () => void) => { modeListeners.add(fn); return () => { modeListeners.delete(fn); }; };
+const readCache = (): Record<string, ModeRecord> => { try { return JSON.parse(localStorage.getItem(MODES_KEY) || '{}') || {}; } catch { return {}; } };
+/** الأحدث لكل جهاز بين نسخة المستند (Y.Map «syncModes») وما وصل برسائل MSG_MODES */
+export const getSyncModes = (): Record<string, ModeRecord> => {
+  const out = readCache();
+  getDoc()?.getMap<ModeRecord>('syncModes').forEach((r, id) => { if (r && (!out[id] || r.at > out[id].at)) out[id] = r; });
+  return out;
+};
+/** المركز يرسل ويستقبل دائماً: نسخته ونسخه الاحتياطية وسجلّه هي الأكمل في المجموعة */
+const isHubDevice = (id: string) => getDoc()?.getMap<DeviceRecord>('devices').get(id)?.role === 'hub';
+export const modeOf = (id: string): SyncMode => isHubDevice(id) ? 'both' : (getSyncModes()[id]?.m || 'both');
+const canSendDev = (id: string) => modeOf(id) !== 'receive';
+const canRecvDev = (id: string) => modeOf(id) !== 'send';
+const isMode = (m: any): m is SyncMode => m === 'both' || m === 'send' || m === 'receive';
+/** دمج صلاحيات وصلت ⇒ true إن تغيّر شيء */
+const mergeModes = (inc: Record<string, any>): boolean => {
+  const cache = readCache(); const cur = getSyncModes(); let ch = false;
+  for (const [id, r] of Object.entries(inc || {})) {
+    if (!r || !isMode(r.m) || typeof r.at !== 'number') continue;
+    if (!cur[id] || r.at > cur[id].at) { cache[id] = { m: r.m, at: r.at, by: String(r.by || '').slice(0, 60) }; ch = true; }
+  }
+  if (ch) { localStorage.setItem(MODES_KEY, JSON.stringify(cache)); onModesChanged(); }
+  return ch;
+};
+let lastSelfMode: SyncMode | null = null;
+const onModesChanged = () => {
+  modeListeners.forEach(f => f());
+  // صلاحية هذا الجهاز تغيّرت ⇒ تبادل متجهات الحالة من جديد (يُرسل/يُستقبل ما فات)
+  const mine = modeOf(getDeviceId());
+  if (lastSelfMode !== null && mine !== lastSelfMode) { const d = getDoc(); if (d) send(MSG_SV, Y.encodeStateVector(d)); }
+  lastSelfMode = mine;
+};
+/** المدير/المشرف: تحديد ما يرسله ويستقبله جهاز */
+export const setDeviceSyncMode = (id: string, m: SyncMode) => {
+  const doc = getDoc(); if (!doc || isHubDevice(id)) return;
+  const by = (() => { try { const u = JSON.parse(localStorage.getItem('currentUser') || 'null'); return `${u?.name || u?.username || ''} · ${getDeviceName()}`; } catch { return getDeviceName(); } })();
+  const rec: ModeRecord = { m, at: Date.now(), by };
+  doc.transact(() => doc.getMap<ModeRecord>('syncModes').set(id, rec), LOCAL_ORIGIN);
+  mergeModes({ [id]: rec });
+  sendModes();
+  const name = listDevices().find(d => d.id === id)?.name || id;
+  audit({ col: 'sync', note: `صلاحية المزامنة لـ«${name}»: ${m === 'both' ? 'يرسل ويستقبل' : m === 'send' ? 'يرسل فقط' : 'يستقبل فقط'}` });
+};
+const sendModes = () => {
+  const m = getSyncModes();
+  if (Object.keys(m).length) send(MSG_MODES, new TextEncoder().encode(JSON.stringify(m)));
+};
+const sendUpdate = (update: Uint8Array) => {
+  const id = new TextEncoder().encode(getDeviceId());
+  const body = new Uint8Array(1 + id.length + update.length);
+  body[0] = id.length; body.set(id, 1); body.set(update, 1 + id.length);
+  send(MSG_UPDATE_FROM, body);
+  // توافق: جهاز بنسخة أقدم من 2.9.10 في المجموعة لا يفهم MSG_UPDATE_FROM ⇒ الصيغة القديمة أيضاً
+  // (عند الأجهزة الجديدة تطبيقها مرتين لا يغيّر شيئاً في Y.js)
+  if ([...peers.values()].some(p => (p.v || 1) < 2)) send(MSG_UPDATE, update);
+};
 
 export const getDeviceId = (): string => {
   let id = localStorage.getItem(DEVICE_ID_KEY);
@@ -176,6 +276,31 @@ export const decodePairing = (text: string): PairingInfo | null => {
   const hubPub = /^[0-9a-f]{64}$/.test(parts[5] || '') ? parts[5] : undefined;
   return { key: key.toUpperCase(), hosts, groupName, hubPub };
 };
+// ─── رمز الانضمام (v2.9.10): عنوان المركز فقط — بلا مفتاح ─────────
+// المفتاح لا يُعرض أبداً: QR والرمز المكتوب يقودان إلى طلب انضمام يوافق عليه المدير على
+// المركز، ثم يصل المفتاح مشفّراً للجهاز المقبول وحده (ECDH).
+const JOIN_PREFIX = 'MATJARI-JOIN';
+export interface JoinInfo { hosts: string[]; groupName?: string; hubPub?: string }
+export const encodeJoin = (j: JoinInfo): string =>
+  [JOIN_PREFIX, '1', j.hosts.join(','), encodeURIComponent(j.groupName || ''), j.hubPub || ''].join('|');
+/** يقبل رمز الانضمام الجديد، أو رمز ربط قديم (2.9.9 — يُستعمل عنوانه فقط)، أو عنواناً مكتوباً */
+export const decodeJoin = (text: string): JoinInfo | null => {
+  const t = (text || '').trim();
+  const parts = t.split('|');
+  if (parts[0] === JOIN_PREFIX) {
+    const hosts = (parts[2] || '').split(',').map(h => normalizeHost(h)).filter(Boolean);
+    let groupName = ''; try { groupName = decodeURIComponent(parts[3] || ''); } catch {}
+    const hubPub = /^[0-9a-f]{64}$/.test(parts[4] || '') ? parts[4] : undefined;
+    return hosts.length ? { hosts, groupName, hubPub } : null;
+  }
+  const old = decodePairing(t);
+  if (old) return { hosts: old.hosts.map(h => normalizeHost(h)).filter(Boolean), groupName: old.groupName, hubPub: old.hubPub };
+  const hosts = t.split(/[\s,·]+/).filter(x => /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$|^bt:/i.test(x)).map(h => normalizeHost(h)).filter(Boolean);
+  return hosts.length ? { hosts } : null;
+};
+/** بصمة قصيرة للمركز (للتحقق بالعين عند الانضمام كتابةً) */
+export const hubFingerprint = (pub?: string) => (pub || getIdentity().pub).slice(0, 8).toUpperCase().replace(/(.{4})/, '$1-');
+
 /** "192.168.1.5" أو "192.168.1.5:47800" ⇒ host:port */
 export const normalizeHost = (h: string, port = DEFAULT_SYNC_PORT): string => {
   // بلوتوث: bt:AA:BB:CC:DD:EE:FF (عنوان الجهاز، بلا منفذ)
@@ -206,7 +331,7 @@ const frame = (type: number, body: Uint8Array) => {
 };
 
 // ─── الحالة المعروضة ─────────────────────────────────────────
-export interface PeerInfo { id: string; name: string; platform: string; role: string; seen: number }
+export interface PeerInfo { id: string; name: string; platform: string; role: string; seen: number; /** 2 = 2.9.10+ (تحديثات بمعرّف المرسِل) */ v?: number }
 export interface SyncStatus {
   state: 'off' | 'starting' | 'connecting' | 'online' | 'offline' | 'error';
   host?: string;
@@ -244,7 +369,7 @@ const send = (type: number, body: Uint8Array) => {
   ws.send(seal(keyBytes, frame(type, body)));
 };
 const sendPresence = () => send(MSG_PRESENCE, new TextEncoder().encode(JSON.stringify({
-  id: getDeviceId(), name: getDeviceName(), platform: detectPlatform(), role: cfg?.role || 'member', pub: getIdentity().pub,
+  id: getDeviceId(), name: getDeviceName(), platform: detectPlatform(), role: cfg?.role || 'member', pub: getIdentity().pub, v: 2,
 })));
 const publishPeers = () => {
   const now = Date.now();
@@ -262,15 +387,31 @@ const handle = (raw: Uint8Array) => {
   switch (type) {
     case MSG_SV:
     case MSG_SV_REPLY: {
-      const diff = Y.encodeStateAsUpdate(doc, body);
-      // تحديث فارغ ≈ 2 بايت — لا داعي لإرساله
-      if (diff.length > 2) send(MSG_UPDATE, diff);
+      // جهاز «يستقبل فقط» لا يرسل ما عنده
+      if (canSendDev(getDeviceId())) {
+        const diff = Y.encodeStateAsUpdate(doc, body);
+        // تحديث فارغ ≈ 2 بايت — لا داعي لإرساله
+        if (diff.length > 2) sendUpdate(diff);
+      }
       if (type === MSG_SV) send(MSG_SV_REPLY, Y.encodeStateVector(doc));
       break;
     }
-    case MSG_UPDATE:
-      Y.applyUpdate(doc, body, SYNC_ORIGIN);
+    case MSG_UPDATE: // من نسخة أقدم من 2.9.10 (بلا معرّف مرسِل)
+      if (!canRecvDev(getDeviceId())) { noteBlocked('?'); break; }
+      Y.applyUpdate(doc, body, new SyncFrom(''));
       emit({ lastSyncAt: Date.now() });
+      break;
+    case MSG_UPDATE_FROM: {
+      const n = body[0];
+      if (body.length < 1 + n) break;
+      const from = new TextDecoder().decode(body.subarray(1, 1 + n));
+      if (!canRecvDev(getDeviceId()) || !canSendDev(from) || !isApproved(from) || doc.getMap('revoked').has(from)) { noteBlocked(from); break; }
+      Y.applyUpdate(doc, body.subarray(1 + n), new SyncFrom(from));
+      emit({ lastSyncAt: Date.now() });
+      break;
+    }
+    case MSG_MODES:
+      try { mergeModes(JSON.parse(new TextDecoder().decode(body))); } catch {}
       break;
     case MSG_REKEY:
       onRekey(body);
@@ -279,9 +420,16 @@ const handle = (raw: Uint8Array) => {
       try {
         const p = JSON.parse(new TextDecoder().decode(body));
         if (p && p.id && p.id !== getDeviceId()) {
+          if (cfg?.role === 'hub' && !isApproved(String(p.id)) && !strangers.has(String(p.id))) {
+            strangers.set(String(p.id), { id: String(p.id), name: String(p.name || '').slice(0, 40), platform: String(p.platform || ''), at: Date.now() });
+            emitStrangers();
+            audit({ col: 'sync', note: `جهاز غير معتمد حاول الاتصال: ${String(p.name || p.id).slice(0, 40)} — بياناته مرفوضة` });
+          }
           const isNew = !peers.has(p.id);
-          peers.set(p.id, { id: String(p.id), name: String(p.name || '').slice(0, 40), platform: String(p.platform || ''), role: String(p.role || ''), seen: Date.now() });
+          peers.set(p.id, { id: String(p.id), name: String(p.name || '').slice(0, 40), platform: String(p.platform || ''), role: String(p.role || ''), seen: Date.now(), v: Number(p.v) || 1 });
           if (isNew) sendPresence(); // ليعرفنا الجهاز الجديد فوراً
+          // جهاز بنسخة قديمة ظهر ⇒ تبادل الحالة من جديد ليصله ما أرسلناه قبل أن نعرف أنه قديم
+          if (isNew && !(Number(p.v) >= 2)) { const d = getDoc(); if (d) send(MSG_SV, Y.encodeStateVector(d)); }
           publishPeers();
         }
       } catch {}
@@ -352,6 +500,7 @@ const connectLoop = async () => {
     emit({ state: 'online', host });
     registerSelf();
     sendPresence();
+    sendModes();
     const doc = getDoc();
     if (doc) send(MSG_SV, Y.encodeStateVector(doc));
     return;
@@ -404,18 +553,25 @@ export const startSync = async (): Promise<void> => {
     if (!running || myGen !== gen) return;
     if (!r?.ok) { emit({ state: 'error', error: r?.error || 'تعذّر تشغيل خادم المزامنة' }); running = false; return; }
     emit({ hub: { port: r.port, addresses: r.addresses || [], bt: !!r.bt } });
+    migrateApproved();
   }
 
   const onUpdate = (update: Uint8Array, origin: any) => {
-    if (origin === SYNC_ORIGIN) return;
-    send(MSG_UPDATE, update);
+    if (origin === SYNC_ORIGIN || origin instanceof SyncFrom) return;
+    if (!canSendDev(getDeviceId())) return; // «يستقبل فقط»: التعديلات تبقى على هذا الجهاز
+    sendUpdate(update);
   };
   doc.on('update', onUpdate);
+  startJournal();
+  lastSelfMode = modeOf(getDeviceId());
+  const sm = doc.getMap('syncModes');
+  const onSm = () => onModesChanged();
+  sm.observe(onSm);
   const rv = doc.getMap('revoked');
   const onRevoked = () => { if (rv.has(getDeviceId())) markRevoked(); };
   rv.observe(onRevoked);
-  docUnsub = () => { doc.off('update', onUpdate); rv.unobserve(onRevoked); };
-  presenceTimer = setInterval(() => { sendPresence(); publishPeers(); registerSelf(); }, 20000);
+  docUnsub = () => { doc.off('update', onUpdate); rv.unobserve(onRevoked); sm.unobserve(onSm); };
+  presenceTimer = setInterval(() => { sendPresence(); sendModes(); publishPeers(); registerSelf(); }, 20000);
   connectLoop();
   if (cfg.role === 'hub') startLegacyListeners();
 };
@@ -539,6 +695,7 @@ export const respondPairing = (cid: number, accept: boolean): boolean => {
     const me = getIdentity();
     msg.hubPub = me.pub;
     msg.data = b64(seal(pairKey(me.priv, r.pub), new TextEncoder().encode(pairing)));
+    approveDevice(r.id, r.name || r.addr);
     audit({ col: 'sync', note: `قبول انضمام جهاز: ${r.name || r.addr}` });
   }
   ws.send(JSON.stringify(msg));
@@ -676,7 +833,7 @@ const findHubForRoom = async (r: string, hints: string[]): Promise<string | null
  * جهاز جديد: طلب الانضمام من مركز مكتشَف. ينتظر موافقة المدير على المركز.
  * يُرجع رمز الربط عند القبول.
  */
-export const requestPairing = (host: string, onWait?: (code: string) => void, signal?: { aborted: boolean; cancel?: () => void }):
+export const requestPairing = (host: string, onWait?: (code: string) => void, signal?: { aborted: boolean; cancel?: () => void }, expectPub?: string):
   Promise<{ ok: true; pairing: PairingInfo } | { ok: false; reason: string }> => new Promise(resolve => {
   const me = getIdentity();
   let sock: SockLike;
@@ -693,7 +850,7 @@ export const requestPairing = (host: string, onWait?: (code: string) => void, si
     if (m.t === 'pair-wait') onWait?.(pairCode(me.pub));
     else if (m.t === 'pair-res') {
       if (!m.ok) { finish({ ok: false, reason: m.reason || 'rejected' }); return; }
-      if (!/^[0-9a-f]{64}$/.test(m.hubPub || '')) { finish({ ok: false, reason: 'bad' }); return; }
+      if (!/^[0-9a-f]{64}$/.test(m.hubPub || '') || (expectPub && m.hubPub !== expectPub)) { finish({ ok: false, reason: 'bad' }); return; }
       const plain = open(pairKey(me.priv, m.hubPub), unb64(m.data || ''));
       const p = plain ? decodePairing(new TextDecoder().decode(plain)) : null;
       // المركز الذي أجاب يجب أن يكون صاحب المفتاح العام في رمز الربط
@@ -724,7 +881,24 @@ export const configureMember = (p: PairingInfo) => {
   saveSyncConfig({ role: 'member', key: p.key, hosts: p.hosts.map(h => normalizeHost(h)).filter(Boolean), port: DEFAULT_SYNC_PORT, groupName: p.groupName, pairedAt: Date.now(), hubPub: p.hubPub });
 };
 
-/** رمز الربط الحالي للمركز */
+/** رمز الانضمام الحالي للمركز (يُعرض QR وكتابةً — بلا مفتاح) */
+export const currentJoinCode = (): string | null => {
+  const c = loadSyncConfig();
+  if (!c || c.role !== 'hub' || !status.hub) return null;
+  return encodeJoin({ hosts: status.hub.addresses.map(a => `${a}:${status.hub!.port}`), groupName: c.groupName, hubPub: getIdentity().pub });
+};
+
+/** الاسم يتبع اسم المتجر في الإعدادات: على المركز يُحدَّث اسم المجموعة وإعلانه (دون إعادة تشغيل) */
+export const followStoreName = (name: string) => {
+  const c = loadSyncConfig();
+  if (!c || c.role !== 'hub' || !name || c.groupName === name) return;
+  saveSyncConfig({ ...c, groupName: name });
+  if (cfg) cfg = { ...cfg, groupName: name };
+  const api = hubApi();
+  if (api && running && status.hub) api.start({ port: status.hub.port, name }).catch(() => {});
+};
+
+/** رمز الربط الحالي للمركز (فيه المفتاح — يُرسل مشفّراً للجهاز المقبول فقط، لا يُعرض) */
 export const currentPairing = (): string | null => {
   const c = loadSyncConfig();
   if (!c || c.role !== 'hub' || !status.hub) return null;
@@ -749,4 +923,18 @@ export const enableHubBluetooth = async (): Promise<boolean> => {
   const s = await n.btRequest();
   if (s.hubListening) emit({ hub: status.hub ? { ...status.hub, bt: true } : status.hub });
   return s.hubListening;
+};
+
+/** طلب الانضمام عبر رمز انضمام/QR: يجرّب عناوين المركز بالترتيب حتى يصل لأحدها */
+export const requestPairingJoin = async (j: JoinInfo, onWait?: (code: string) => void, signal?: { aborted: boolean; cancel?: () => void }) => {
+  let last: { ok: false; reason: string } = { ok: false, reason: 'unreachable' };
+  for (const h of j.hosts) {
+    if (signal?.aborted) return { ok: false as const, reason: 'cancelled' };
+    const r = await requestPairing(h, onWait, signal, j.hubPub);
+    if (r.ok === true) return r;
+    const f = r as { ok: false; reason: string };
+    if (f.reason !== 'unreachable' && f.reason !== 'closed') return f;
+    last = f;
+  }
+  return last;
 };

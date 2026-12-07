@@ -27,6 +27,15 @@ export interface NativeHub {
   btProbe(o: { address: string }): Promise<{ json?: string }>;
   btSettings(): Promise<void>;
   notifRequest(): Promise<void>;
+  // v2.9.10: التحديث من داخل التطبيق
+  appInfo(): Promise<{ version?: string; code?: number }>;
+  fetchText(o: { url: string }): Promise<{ status: number; text: string }>;
+  updateDownload(o: { url: string; name: string; size: number; sha256?: string }): Promise<{ ok: boolean; file?: string; error?: string; cancelled?: boolean }>;
+  updateCancel(): Promise<void>;
+  updateInstall(o: { file: string }): Promise<{ ok: boolean; needsPermission?: boolean; error?: string }>;
+  openUrl(o: { url: string }): Promise<void>;
+  shareApk(o: { title?: string }): Promise<{ ok: boolean; error?: string }>;
+  addListener(ev: 'updateProgress', fn: (e: { received: number; total: number }) => void): Promise<PluginListenerHandle>;
   addListener(ev: 'sock', fn: (e: { id: string; ev: 'text' | 'bin' | 'close'; data?: string }) => void): Promise<PluginListenerHandle>;
   addListener(ev: 'scanFound', fn: (e: { host: string; json: string }) => void): Promise<PluginListenerHandle>;
   addListener(ev: 'scanProgress', fn: (e: { done: number; total: number }) => void): Promise<PluginListenerHandle>;

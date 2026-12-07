@@ -14,7 +14,7 @@ set -u  # لا -e — نريد المتابعة عند فشل cp واحد
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; NC='\033[0m'
 
-VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "2.9.9")
+VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "2.9.10")
 TARGET="${1:-all}"
 
 echo -e "\n${BLUE}════════════════════════════════════════${NC}"
@@ -101,10 +101,13 @@ if [ "$TARGET" = "all" ] || [ "$TARGET" = "apk" ]; then
   [ -f android/local.properties ] || echo "sdk.dir=$ANDROID_HOME" > android/local.properties
   # حذف المخرجات القديمة ⇒ لا يُنسخ APK قديم إن فشل البناء
   rm -rf android/app/build/outputs/apk
-  (cd android && ./gradlew assembleDebug > /tmp/matjari-gradle.log 2>&1); GRADLE_RC=$?
+  # v2.9.10: نسخة release موقّعة بالمفتاح الدائم (~/.matjari-keys) — التحديث فوق النسخة المثبّتة يتطلّب نفس المفتاح
+  if [ -f "$HOME/.matjari-keys/signing.properties" ]; then GRADLE_TASK=assembleRelease
+  else GRADLE_TASK=assembleDebug; echo -e "${YELLOW}  ⚠ المفتاح الدائم غير موجود — APK بمفتاح debug (لا يصلح للتوزيع)${NC}"; fi
+  (cd android && ./gradlew $GRADLE_TASK > /tmp/matjari-gradle.log 2>&1); GRADLE_RC=$?
   tail -5 /tmp/matjari-gradle.log
   [ $GRADLE_RC -ne 0 ] && echo -e "${RED}  ✗ فشل بناء APK (السجل: /tmp/matjari-gradle.log)${NC}"
-  APK=$(find android/app/build/outputs/apk -name "*.apk" 2>/dev/null | head -1)
+  APK=$(find android/app/build/outputs/apk -name "*.apk" ! -name "*unsigned*" 2>/dev/null | head -1)
   if [ -n "$APK" ]; then
     DST="$OUT_DIR/matjari-${VERSION}-foss.apk"
     safe_copy "$APK" "$DST" && echo -e "${GREEN}  ✓ APK جاهز: $DST${NC}"

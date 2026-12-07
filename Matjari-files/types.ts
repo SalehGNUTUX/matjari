@@ -12,6 +12,8 @@ export interface User {
   password: string;
   role: UserRole;
   name: string;
+  /** v2.9.10: مشرف المزامنة — يدير صلاحيات أجهزة المجموعة وسجلّها والتراجع (المدير يملكها دائماً) */
+  syncAdmin?: boolean;
   language?: Language;
 }
 

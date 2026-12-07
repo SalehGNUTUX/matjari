@@ -15,16 +15,15 @@ import {
   listDevices, onDevicesChange, revokeDevice, getDeviceId,
   discoverHubs, requestPairing, canDiscover, FoundHub,
   discoverBtHubs, canUseBluetooth, openBtSettings, enableHubBluetooth,
+  getSyncModes, setDeviceSyncMode, onModesChange, modeOf, SyncMode,
+  currentJoinCode, decodeJoin, requestPairingJoin, hubFingerprint, onStrangers, dismissStranger, approveDevice, JoinInfo,
 } from '../src/sync/lan-sync';
+import { askAdminPassword, askSyncManager, canManageSync, askConfirm } from './PasswordDialog';
+import { SyncJournalPanel } from './SyncJournalPanel';
 
 interface Props { t: any; storeName?: string }
 
-const askAdmin = (t: any): boolean => {
-  const pass = prompt(t.sync_admin_pass || '🔒 كلمة مرور المدير:');
-  if (pass === null) return false;
-  if (!(window as any).__matjariValidateAdminPass?.(pass)) { alert(t.wrong_password || 'كلمة المرور خاطئة'); return false; }
-  return true;
-};
+const askAdmin = (t: any): Promise<boolean> => askAdminPassword(t.sync_admin_pass || '🔒 كلمة مرور المدير:');
 
 const PlatformIcon = ({ p }: { p: string }) =>
   p === 'android' ? <Smartphone size={14} /> : p === 'web' ? <Globe size={14} /> : <Monitor size={14} />;
@@ -73,6 +72,22 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
   };
   const stopFind = () => { abort.aborted = true; abort.cancel?.(); setFinding(false); setFound(null); setWaitCode(''); };
 
+  /** QR أو رمز مكتوب ⇒ طلب انضمام يوافق عليه المدير على المركز (لا انضمام مباشر بالمفتاح) */
+  const askJoinCode = async (j: JoinInfo) => {
+    setScan(false); setManual(false); setErr(''); abort.aborted = false;
+    setFound([]); setWaitCode('…');
+    const r = await requestPairingJoin(j, code => setWaitCode(code), abort);
+    setWaitCode('');
+    if (r.ok === false) {
+      setFound(null);
+      if (r.reason === 'cancelled') return;
+      setErr(({ rejected: 'رفض المركز الطلب', 'no-hub': 'المركز لا يستقبل الطلبات الآن (افتح التطبيق عليه)', busy: 'طلبات كثيرة معلّقة على المركز — أعد المحاولة',
+        bad: 'المركز الذي أجاب ليس صاحب هذا الرمز' } as any)[r.reason] || 'تعذّر الوصول إلى المركز — تأكّد أن الجهازين في نفس الشبكة');
+      return;
+    }
+    join(r.pairing);
+  };
+
   const askJoin = async (h: FoundHub) => {
     abort.aborted = true; setFinding(false); setErr('');
     setWaitCode('…');
@@ -90,11 +105,21 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
   useEffect(() => onSyncStatus(setSt), []);
   const [devices, setDevices] = useState(listDevices());
   useEffect(() => { setDevices(listDevices()); return onDevicesChange(() => setDevices(listDevices())); }, [cfg]);
+  const [modes, setModes] = useState(getSyncModes());
+  useEffect(() => { setModes(getSyncModes()); return onModesChange(() => setModes(getSyncModes())); }, [cfg]);
+  const manager = canManageSync();
+  const changeMode = async (id: string, m: SyncMode) => {
+    if (!(await askSyncManager())) { setModes(getSyncModes()); return; }
+    setDeviceSyncMode(id, m);
+  };
+  const MODE_LABEL: Record<SyncMode, string> = {
+    both: t.sync_mode_both || 'يرسل ويستقبل', send: t.sync_mode_send || 'يرسل فقط', receive: t.sync_mode_receive || 'يستقبل فقط',
+  };
 
   const revoke = async (id: string, name: string) => {
-    if (!window.confirm(t.sync_revoke_confirm ||
+    if (!await askConfirm(t.sync_revoke_confirm ||
       `سحب صلاحية «${name}»؟\nيتوقف عن المزامنة فوراً ويتغيّر مفتاح المجموعة؛ باقي الأجهزة تستلم المفتاح الجديد تلقائياً.\nالبيانات الموجودة عليه حالياً تبقى عليه.`)) return;
-    if (!askAdmin(t)) return;
+    if (!(await askSyncManager())) return;
     await revokeDevice(id);
     refresh();
   };
@@ -102,7 +127,7 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
   const refresh = () => setCfg(loadSyncConfig());
 
   const create = async () => {
-    if (!askAdmin(t)) return;
+    if (!(await askAdmin(t))) return;
     await createHub(storeName || 'متجري');
     refresh();
   };
@@ -110,40 +135,40 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
   const join = async (p: PairingInfo) => {
     setErr('');
     if (!p.hosts.length) { setErr('عنوان الجهاز المركز مفقود'); return; }
-    if (!window.confirm(t.sync_join_confirm ||
+    if (!await askConfirm(t.sync_join_confirm ||
       `ستُستبدل بيانات هذا الجهاز ببيانات المجموعة «${p.groupName || ''}».\nبياناته الحالية تُحفظ في نسخة احتياطية ويمكن استرجاعها بالإلغاء.\nمتابعة؟`)) return;
-    if (!askAdmin(t)) return;
+    if (!(await askAdmin(t))) return;
     configureMember(p);
     await prepareJoin();
     window.location.reload();
   };
 
   const onScanned = (text: string) => {
-    const p = decodePairing(text);
-    if (!p) { setErr(t.sync_bad_qr || 'هذا ليس رمز ربط متجري'); return; }
-    join(p);
+    const j = decodeJoin(text);
+    if (!j) { setErr(t.sync_bad_qr || 'هذا ليس رمز انضمام متجري'); return; }
+    askJoinCode(j);
   };
 
   const joinManual = () => {
-    // يقبل نص رمز الربط كاملاً (لصق) أو عنوان + رمز
-    const pasted = decodePairing(code);
-    if (pasted) { join(pasted); return; }
-    if (!isValidKeyCode(code)) { setErr(t.sync_bad_code || 'رمز المفتاح غير صحيح (26 حرفاً)'); return; }
-    const h = normalizeHost(host);
-    if (!h) { setErr(t.sync_bad_host || 'اكتب عنوان الجهاز المركز'); return; }
-    join({ key: code.toUpperCase().replace(/[\s-]/g, ''), hosts: [h] });
+    // عنوان المركز (192.168.1.5) أو رمز الانضمام الملصوق ⇒ طلب انضمام بموافقة المدير
+    const j = decodeJoin(host);
+    if (!j) { setErr(t.sync_bad_host || 'اكتب عنوان المركز كما يظهر عنده (مثل 192.168.1.5)'); return; }
+    askJoinCode(j);
   };
 
   const leave = async () => {
     const msg = cfg?.role === 'hub'
       ? (t.sync_leave_hub || 'إيقاف المركز سيقطع اتصال كل الأجهزة. البيانات تبقى على كل جهاز. متابعة؟')
       : (t.sync_leave || 'مغادرة المجموعة؟ البيانات تبقى على هذا الجهاز لكن لن تتزامن.');
-    if (!window.confirm(msg)) return;
+    if (!await askConfirm(msg)) return;
     await leaveGroup();
     refresh();
   };
 
   const pairing = cfg?.role === 'hub' ? currentPairing() : null;
+  const joinCode = cfg?.role === 'hub' ? currentJoinCode() : null;
+  const [strangers, setStrangers] = useState<Array<{ id: string; name: string; platform: string; at: number }>>([]);
+  useEffect(() => onStrangers(setStrangers), []);
   const online = st?.state === 'online';
   const stateLabel: Record<string, string> = {
     off: 'متوقفة', starting: 'جارٍ التشغيل…', connecting: 'جارٍ الاتصال…',
@@ -223,7 +248,7 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
                 <>
                   <p className="text-[10px] font-black text-gray-500 text-center flex items-center justify-center gap-2">
                     {finding && <Loader2 size={12} className="animate-spin" />}
-                    {finding ? `${t.sync_finding || 'جارٍ البحث…'} ${progress}%` : (found.length ? (t.sync_found || 'المراكز الموجودة') : (t.sync_none_found || 'لم يُعثر على مركز. تأكّد أن الجهازين في نفس الشبكة وأن المركز يعمل، أو انضم بالرمز.'))}
+                    {finding ? <>{t.sync_finding || 'جارٍ البحث…'} <bdi dir="ltr">{progress}%</bdi></> : (found.length ? (t.sync_found || 'المراكز الموجودة') : (t.sync_none_found || 'لم يُعثر على مركز. تأكّد أن الجهازين في نفس الشبكة وأن المركز يعمل، أو انضم بالرمز.'))}
                   </p>
                   {found.map(h => (
                     <button key={h.host} onClick={() => askJoin(h)} disabled={!h.pairing}
@@ -244,12 +269,11 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
 
           {manual && !cfg && (
             <div className="space-y-2">
+              <p className="text-[11px] text-gray-500 text-center">{t.sync_manual_hint || 'اكتب رمز الانضمام (عنوان المركز) الظاهر على المركز. يصل طلبك إليه ويوافق عليه المدير.'}</p>
               <input dir="ltr" value={host} onChange={e => setHost(e.target.value)} placeholder="192.168.1.5"
-                title={t.sync_host_tip || 'عنوان الجهاز المركز كما يظهر عنده'}
-                className="w-full bg-gray-50 dark:bg-[#111827] rounded-xl px-3 py-2 text-sm font-mono dark:text-white" />
-              <input dir="ltr" value={code} onChange={e => setCode(e.target.value)} placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX"
-                title={t.sync_code_tip || 'رمز المفتاح (أو الصق نص رمز الربط كاملاً)'}
-                className="w-full bg-gray-50 dark:bg-[#111827] rounded-xl px-3 py-2 text-sm font-mono dark:text-white" />
+                onKeyDown={e => { if (e.key === 'Enter') joinManual(); }}
+                title={t.sync_host_tip || 'رمز الانضمام كما يظهر على المركز'}
+                className="w-full bg-gray-50 dark:bg-[#111827] rounded-xl px-3 py-3 text-lg text-center font-mono dark:text-white" />
               <div className="grid grid-cols-2 gap-2">
                 <button onClick={joinManual} className="py-3 rounded-xl bg-primary text-white text-xs font-black">{t.sync_join || 'انضمام'}</button>
                 <button onClick={() => setManual(false)} className="py-3 rounded-xl bg-gray-200 dark:bg-gray-700 dark:text-white text-xs font-black">{t.cancel || 'إلغاء'}</button>
@@ -266,7 +290,7 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
                 <div className="bg-gray-50 dark:bg-[#111827] p-4 rounded-2xl text-center" title={st?.error || ''}>
-                  <p className="text-[10px] font-black text-gray-500 dark:text-gray-400 mb-1">{cfg.groupName || (t.sync_group || 'المجموعة')} — {cfg.role === 'hub' ? (t.sync_hub || 'هذا الجهاز مركز') : (t.sync_member || 'عضو')}</p>
+                  <p className="text-[10px] font-black text-gray-500 dark:text-gray-400 mb-1">{storeName || cfg.groupName || (t.sync_group || 'المجموعة')} — {cfg.role === 'hub' ? (t.sync_hub || 'هذا الجهاز مركز') : (t.sync_member || 'عضو')}</p>
                   <p className={`font-black flex items-center justify-center gap-2 ${online ? 'text-green-600' : st?.state === 'error' ? 'text-red-500' : 'text-orange-500'}`}>
                     {online ? <Wifi size={16} /> : <WifiOff size={16} />} {stateLabel[st?.state || 'off']}
                   </p>
@@ -284,17 +308,40 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
                 </div>
               </div>
 
+              {cfg.role === 'hub' && strangers.map(x => (
+                <div key={x.id} className="flex items-center gap-2 flex-wrap bg-red-50 dark:bg-red-500/10 rounded-xl p-3 mb-3 text-xs dark:text-white">
+                  <Ban size={14} className="text-red-500" />
+                  <span className="font-black">{t.sync_stranger || 'جهاز غير معتمد يحاول الاتصال'}: {x.name || x.id.slice(0, 6)}</span>
+                  <span className="text-[10px] text-gray-500">{t.sync_stranger_note || 'بياناته مرفوضة'}</span>
+                  <span className="flex-1" />
+                  {manager && <>
+                    <button onClick={async () => { if (await askSyncManager()) { approveDevice(x.id, x.name); dismissStranger(x.id); } }} className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black">{t.sync_approve || 'اعتماد'}</button>
+                    <button onClick={async () => { if (await askSyncManager()) { await revokeDevice(x.id); dismissStranger(x.id); refresh(); } }} className="px-2 py-1 rounded-lg bg-red-500 text-white text-[10px] font-black">{t.sync_revoke || 'سحب الصلاحية'}</button>
+                  </>}
+                </div>
+              ))}
+
+              {modeOf(getDeviceId()) !== 'both' && (
+                <p className="text-[11px] font-black text-center text-orange-600 bg-orange-50 dark:bg-orange-500/10 rounded-xl p-2 mb-4">
+                  {modeOf(getDeviceId()) === 'receive'
+                    ? (t.sync_self_receive || 'هذا الجهاز «يستقبل فقط»: تعديلاته تبقى عليه ولا تصل لباقي الأجهزة.')
+                    : (t.sync_self_send || 'هذا الجهاز «يرسل فقط»: لا تصله تعديلات باقي الأجهزة.')}
+                </p>
+              )}
+
               {cfg.role === 'hub' && pairing && (
                 <div className="flex flex-col sm:flex-row-reverse gap-4 items-center bg-gray-50 dark:bg-[#111827] p-4 rounded-2xl mb-4">
                   <div className="bg-white p-2 rounded-xl" title={t.sync_qr_tip || 'امسحه من الجهاز الذي تريد ربطه: الإعدادات ← المزامنة ← انضمام بمسح QR'}>
-                    <QRCodeSVG value={pairing} size={168} level="M" />
+                    <QRCodeSVG value={joinCode || ''} size={168} level="M" />
                   </div>
                   <div className="flex-1 text-xs space-y-2 dark:text-white w-full">
-                    <p className="font-black text-gray-500 text-[10px]">{t.sync_manual_info || 'للانضمام كتابةً'}</p>
-                    <p dir="ltr" className="font-mono text-sm break-all">{st?.hub?.addresses.map(x => st.hub!.port === DEFAULT_SYNC_PORT ? x : `${x}:${st.hub!.port}`).join('  ·  ') || '—'}</p>
-                    <p dir="ltr" className="font-mono text-sm font-black tracking-wider break-all">{formatKeyCode(cfg.key)}</p>
-                    <button onClick={() => navigator.clipboard?.writeText(pairing)}
-                      className="text-[10px] font-black text-primary flex items-center gap-1"><Copy size={12} /> {t.sync_copy || 'نسخ رمز الربط'}</button>
+                    <p className="font-black text-gray-500 text-[10px]">{t.sync_manual_info || 'رمز الانضمام (للأجهزة بلا كاميرا)'}</p>
+                    <p dir="ltr" className="font-mono text-xl font-black tracking-wide break-all">{st?.hub?.addresses.map(x => st.hub!.port === DEFAULT_SYNC_PORT ? x : `${x}:${st.hub!.port}`).join('  ·  ') || '—'}</p>
+                    <p className="text-[10px] text-gray-500" title={t.sync_fp_tip || 'بصمة هذا المركز — للتأكد أن الجهاز الجديد يتصل بالمركز الصحيح'}>
+                      {t.sync_fp || 'بصمة المركز'}: <bdi dir="ltr" className="font-mono font-black">{hubFingerprint()}</bdi></p>
+                    <p className="text-[10px] text-emerald-600 font-black">{t.sync_approval_note || 'كل جهاز يطلب الانضمام ينتظر موافقتك هنا — الرمز لا يكفي وحده.'}</p>
+                    <button onClick={() => joinCode && navigator.clipboard?.writeText(joinCode)}
+                      className="text-[10px] font-black text-primary flex items-center gap-1"><Copy size={12} /> {t.sync_copy || 'نسخ رمز الانضمام'}</button>
                     {cfg.role === 'hub' && detectPlatform() === 'android' && (
                       st?.hub?.bt
                         ? <p className="text-[10px] text-blue-600 font-black flex items-center gap-1" title={t.sync_hub_bt_tip || 'الهواتف المقترنة بهذا الهاتف تستطيع الانضمام والمزامنة عبر البلوتوث دون Wi-Fi'}><Bluetooth size={12} /> {t.sync_hub_bt_on || 'يستقبل عبر البلوتوث أيضاً'}</p>
@@ -327,7 +374,16 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
                             title={d.revoked ? `${new Date(d.revoked.at).toLocaleString('ar-MA')} — ${d.revoked.by}` : ''}>
                             {d.revoked ? (t.sync_revoked || 'مسحوب') : live ? (t.sync_online || 'متصل الآن') : `${t.sync_last_seen || 'آخر ظهور'} ${new Date(d.lastSeen).toLocaleString('ar-MA', { dateStyle: 'short', timeStyle: 'short' })}`}
                           </span>
-                          {cfg.role === 'hub' && !d.revoked && d.id !== getDeviceId() && (
+                          {!d.revoked && d.role !== 'hub' && (manager ? (
+                            <select value={modes[d.id]?.m || 'both'} onChange={e => changeMode(d.id, e.target.value as SyncMode)}
+                              title={(t.sync_mode_tip || 'ما يرسله هذا الجهاز ويستقبله') + (modes[d.id] ? ` — ${modes[d.id].by}` : '')}
+                              className="bg-white dark:bg-[#1e293b] rounded-lg px-1.5 py-1 text-[10px] font-black dark:text-white">
+                              {(['both', 'send', 'receive'] as SyncMode[]).map(m => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
+                            </select>
+                          ) : (modes[d.id]?.m && modes[d.id].m !== 'both') && (
+                            <span className="text-[10px] text-orange-600 font-black">{MODE_LABEL[modes[d.id].m]}</span>
+                          ))}
+                          {cfg.role === 'hub' && manager && !d.revoked && d.id !== getDeviceId() && (
                             <button onClick={() => revoke(d.id, d.name)} title={t.sync_revoke || 'سحب الصلاحية'}
                               className="p-1.5 rounded-lg bg-red-500 text-white"><Ban size={12} /></button>
                           )}
@@ -337,6 +393,8 @@ export const SyncSection: React.FC<Props> = ({ t, storeName }) => {
                   </ul>
                 </div>
               )}
+
+              {manager && <SyncJournalPanel t={t} />}
 
               <div className="grid grid-cols-2 gap-2">
                 <button onClick={() => startSync()}

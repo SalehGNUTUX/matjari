@@ -83,6 +83,8 @@ export const printOrShare = async (
       });
       return { success: true };
     } catch (e: any) {
+      // إغلاق نافذة المشاركة دون اختيار تطبيق ليس خطأً (كان يظهر «Share canceled» في نقطة البيع)
+      if (isShareCancel(e)) return { success: true };
       return { success: false, error: e.message };
     }
   }
@@ -116,6 +118,9 @@ function webBlobPrint(
     return { success: false, error: e.message };
   }
 }
+
+/** إلغاء المستخدم لنافذة المشاركة في أندرويد ⇒ ليس خطأً */
+export const isShareCancel = (e: any) => /cancel/i.test(String(e?.message || e || ''));
 
 // ─────────────────────────────────────────────────────────────────
 // SAVE IMAGE
@@ -156,7 +161,7 @@ export const saveImage = async (
         dialogTitle: `🖼 حفظ ${safeName}`,
       } as any);
       return { success: true };
-    } catch { /* fallback */ }
+    } catch (e) { if (isShareCancel(e)) return { success: true }; /* fallback */ }
   }
   const a = document.createElement('a');
   a.href = dataUrl; a.download = filename; a.click();

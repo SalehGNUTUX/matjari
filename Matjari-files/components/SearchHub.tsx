@@ -199,7 +199,7 @@ export const SearchHub: React.FC<SearchHubProps> = ({
       {/* Sale details */}
       {selectedSale?.id === sale.id && (
         <div className="border-t border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 p-4">
-          <table className="w-full text-xs">
+          <table className="w-full text-xs text-gray-800 dark:text-gray-200">
             <thead><tr className="border-b border-gray-200 dark:border-gray-600"><th className="text-start py-1 font-bold">الصنف</th><th className="text-center">الكمية</th><th className="text-end">السعر</th></tr></thead>
             <tbody>
               {sale.items.map((item, i) => (

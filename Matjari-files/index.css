@@ -52,3 +52,10 @@ html, body {
 
 /* ===== Safe Area للهواتف ===== */
 .font-cairo { font-family: 'Cairo', sans-serif; }
+
+/* v2.9.10: الوضع الداكن للعناصر الأصلية (قوائم select المنسدلة، أشرطة التمرير، التقويم)
+   — بدونه تظهر خيارات القائمة بيضاء فوق واجهة داكنة */
+html.dark { color-scheme: dark; }
+html.dark select option,
+html.dark select optgroup { background-color: #111827; color: #f1f5f9; }
+html:not(.dark) { color-scheme: light; }

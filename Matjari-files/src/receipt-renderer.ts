@@ -9,6 +9,7 @@
  * settings.storeLogo + storeName + storeSubtitle + لغة الإيصال.
  */
 
+import { APP_ICON_DATA_URL } from './app-icon';
 import { Sale, AppSettings, User, Language } from '../types';
 import { getWatermarkHTML } from './watermark';
 
@@ -89,7 +90,7 @@ const RECEIPT_I18N: Record<string, ReceiptStrings> = {
     item: 'الصنف',
     unit_price: 'سعر الوحدة',
     qty: 'الكمية',
-    qty_short: 'ك',
+    qty_short: 'الكمية',
     total: 'المجموع',
     sale_type: 'نوع البيع',
     retail: 'تجزئة',
@@ -120,7 +121,7 @@ const RECEIPT_I18N: Record<string, ReceiptStrings> = {
     item: 'Item',
     unit_price: 'Unit Price',
     qty: 'Qty',
-    qty_short: 'Q',
+    qty_short: 'Qty',
     total: 'Total',
     sale_type: 'Sale Type',
     retail: 'Retail',
@@ -151,7 +152,7 @@ const RECEIPT_I18N: Record<string, ReceiptStrings> = {
     item: 'Article',
     unit_price: 'Prix Unitaire',
     qty: 'Qté',
-    qty_short: 'Q',
+    qty_short: 'Qté',
     total: 'Total',
     sale_type: 'Type',
     retail: 'Détail',
@@ -216,9 +217,10 @@ export const generateReceiptHTML = (params: RenderReceiptParams): string => {
   const seller = escapeHTML(sellerName || sale.sellerName || '');
 
   const storeLogo = (settings as any).storeLogo;
-  const logoHTML = storeLogo
-    ? `<img src="${storeLogo}" style="width:${isThermal ? '40px' : '70px'};height:${isThermal ? '40px' : '70px'};object-fit:contain;margin:0 auto 4px;display:block"/>`
-    : `<svg width="${isThermal ? '36' : '56'}" height="${isThermal ? '36' : '56'}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="display:block;margin:0 auto"><path d="M32 35V28C32 18 40 10 50 10C60 10 68 18 68 28V35" stroke="${C.table}" stroke-width="8" stroke-linecap="round" fill="none"/><rect x="15" y="35" width="70" height="55" rx="15" fill="${C.table}"/><path d="M40 55L50 65L60 55" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+  // v2.9.10: دون شعار للمتجر ⇒ أيقونة متجري (صورة data URL — تظهر في المعاينة والطباعة وصورة PNG)
+  const logoSrc = typeof storeLogo === 'string' && storeLogo.startsWith('data:image') ? storeLogo : APP_ICON_DATA_URL;
+  const logoPx = isThermal ? '44px' : '72px';
+  const logoHTML = `<img src="${logoSrc}" alt="" style="width:${logoPx};height:${logoPx};object-fit:contain;margin:0 auto 4px;display:block"/>`;
 
   const stLabel = (st?: string) => {
     switch (st) {

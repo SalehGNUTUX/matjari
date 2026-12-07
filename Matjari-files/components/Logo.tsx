@@ -5,14 +5,24 @@ interface LogoProps {
   size?: number;
   variant?: 'light' | 'dark' | 'white';
   className?: string;
+  /** v2.9.10: اسم المتجر من الإعدادات (يحلّ محلّ «متجري» تحت الشعار) */
+  name?: string;
+  /** v2.9.10: شعار المتجر من الإعدادات (يحلّ محلّ أيقونة متجري) */
+  image?: string;
 }
 
-export const Logo: React.FC<LogoProps> = ({ size = 50, variant = 'light', className = "" }) => {
+export const Logo: React.FC<LogoProps> = ({ size = 50, variant = 'light', className = "", name, image }) => {
   const isWhite = variant === 'white';
   const isDark = variant === 'dark';
   
+  // الاسم الافتراضي «متجري - MATJARI» ⇒ «متجري»
+  const shown = (name || '').replace(/\s*-\s*MATJARI\s*$/i, '').trim() || 'متجري';
   return (
     <div className={`flex flex-col items-center gap-1 ${className}`}>
+      {image ? (
+        <img src={image} width={size} height={size} alt={shown}
+          className="object-contain rounded-lg" style={{ width: size, height: size }} />
+      ) : (
       <svg 
         width={size} 
         height={size} 
@@ -42,9 +52,10 @@ export const Logo: React.FC<LogoProps> = ({ size = 50, variant = 'light', classN
           strokeLinejoin="round"
         />
       </svg>
+      )}
       
       <div className="text-center leading-tight">
-        <div className={`text-sm font-black ${isWhite ? "text-white" : isDark ? "text-black" : "text-gray-800 dark:text-white"}`}>متجري</div>
+        <div className={`text-sm font-black ${isWhite ? "text-white" : isDark ? "text-black" : "text-gray-800 dark:text-white"} max-w-[7rem] truncate`} title={shown}>{shown}</div>
         <div className={`text-[8px] font-black tracking-widest uppercase ${isWhite ? "text-white/80" : isDark ? "text-gray-600" : "text-primary"}`}>MATJARI</div>
       </div>
     </div>

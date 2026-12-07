@@ -1,6 +1,6 @@
 // ===== Matjari Service Worker - العمل بدون إنترنت =====
 // غيّر الرقم مع كل إصدار ⇒ يُحذف الكاش القديم عند التفعيل
-const CACHE_NAME = 'matjari-2.9.9';
+const CACHE_NAME = 'matjari-2.9.10';
 const OFFLINE_ASSETS = [
   './',
   './index.html',

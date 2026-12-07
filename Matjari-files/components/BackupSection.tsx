@@ -8,15 +8,11 @@ import {
   listBackups, BackupMeta, getPolicy, setPolicy, BackupPolicy, takeBackup, moveToTrash, restoreFromTrash,
   deleteForever, emptyTrash, getBackupJSON, restoreBackup, onBackupsChanged, backupFolderLabel, openBackupFolder,
 } from '../src/backup/auto-backup';
+import { askAdminPassword, askConfirm } from './PasswordDialog';
 
 interface Props { t: any }
 
-const askAdmin = (t: any): boolean => {
-  const pass = prompt(t.backup_admin_pass || '🔒 كلمة مرور المدير:');
-  if (pass === null) return false;
-  if (!(window as any).__matjariValidateAdminPass?.(pass)) { alert(t.wrong_password || 'كلمة المرور خاطئة'); return false; }
-  return true;
-};
+const askAdmin = (t: any): Promise<boolean> => askAdminPassword(t.backup_admin_pass || '🔒 كلمة مرور المدير:');
 
 const fmtSize = (n: number) => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 const fmtDate = (t: number) => new Date(t).toLocaleString('ar-MA', { dateStyle: 'short', timeStyle: 'short' });
@@ -69,15 +65,15 @@ export const BackupSection: React.FC<Props> = ({ t }) => {
   const active = useMemo(() => items.filter(b => !b.trashedAt), [items]);
   const trash = useMemo(() => items.filter(b => b.trashedAt), [items]);
 
-  const update = (p: Partial<BackupPolicy>) => {
-    if (!askAdmin(t)) { setPol(getPolicy()); return; }
+  const update = async (p: Partial<BackupPolicy>) => {
+    if (!(await askAdmin(t))) { setPol(getPolicy()); return; }
     setPolicy(p); setPol(getPolicy());
   };
 
   const doRestore = async (b: BackupMeta) => {
-    if (!window.confirm(t.backup_restore_confirm ||
+    if (!await askConfirm(t.backup_restore_confirm ||
       `استرجاع البيانات كما كانت في ${fmtDate(b.createdAt)}؟\nتُحفظ نسخة من البيانات الحالية أولاً.\nمع المزامنة: يصل الاسترجاع لكل أجهزة المجموعة.`)) return;
-    if (!askAdmin(t)) return;
+    if (!(await askAdmin(t))) return;
     setBusy(true);
     const ok = await restoreBackup(b.id);
     setBusy(false);
@@ -173,15 +169,15 @@ export const BackupSection: React.FC<Props> = ({ t }) => {
                   <Undo2 size={12} /> {t.restore_selected || 'استرجاع المحدد'} ({selectedTrash.length})
                 </button>
                 <button disabled={!selectedTrash.length} onClick={async () => {
-                  if (!window.confirm(t.delete_forever_confirm || 'حذف النسخ المحددة نهائياً؟')) return;
-                  if (!askAdmin(t)) return;
+                  if (!await askConfirm(t.delete_forever_confirm || 'حذف النسخ المحددة نهائياً؟')) return;
+                  if (!(await askAdmin(t))) return;
                   await deleteForever(selectedTrash); setSel(new Set());
                 }} className="px-3 py-2 rounded-lg bg-red-500 text-white text-[11px] font-black flex items-center gap-1 disabled:opacity-40">
                   <XCircle size={12} /> {t.delete_forever || 'حذف نهائي'}
                 </button>
                 <button onClick={async () => {
-                  if (!window.confirm(t.empty_trash_confirm || 'إفراغ السلة نهائياً؟')) return;
-                  if (!askAdmin(t)) return;
+                  if (!await askConfirm(t.empty_trash_confirm || 'إفراغ السلة نهائياً؟')) return;
+                  if (!(await askAdmin(t))) return;
                   await emptyTrash(); setSel(new Set());
                 }} className="px-3 py-2 rounded-lg bg-red-700 text-white text-[11px] font-black">
                   {t.empty_trash || 'إفراغ السلة'}

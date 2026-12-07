@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { askPassword, askConfirm } from './components/PasswordDialog';
+import { startUpdateAutoCheck } from './components/UpdateSection';
+import { followStoreName } from './src/sync/lan-sync';
 import { Layout, POS, Inventory, Dashboard, Customers, Settings, Suppliers, Login, SearchHub, Debts, Zakat, InvoiceEditor, TrialBanner, LicenseActivation, PrintFrame } from './components';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { computeLicenseState, isBlocked, isCommercial, getInstallDate } from './src/edition-guard';
@@ -376,11 +379,12 @@ const App: React.FC = () => {
 
   const handleResetSystem = async (): Promise<boolean> => {
     if (currentUser?.role !== 'admin') { alert('هذه العملية مسموحة فقط لمدير النظام'); return false; }
-    if (!window.confirm('⚠️ هل أنت متأكد من إعادة تعيين النظام؟\nسيتم حذف جميع البيانات. هذا الإجراء لا يمكن التراجع عنه!')) return false;
+    if (!await askConfirm('⚠️ هل أنت متأكد من إعادة تعيين النظام؟\nسيتم حذف جميع البيانات. هذا الإجراء لا يمكن التراجع عنه!')) return false;
 
-    const adminPassword = prompt('🔒 أدخل كلمة مرور المدير للتأكيد:');
     const adminUser = users.find(u => u.role === 'admin');
-    if (!adminUser || adminPassword !== adminUser.password) { alert('❌ كلمة مرور خاطئة'); return false; }
+    if (!adminUser) return false;
+    const adminPassword = await askPassword('🔒 أدخل كلمة مرور المدير للتأكيد:', p => p === adminUser.password);
+    if (adminPassword !== adminUser.password) return false;
 
     // Backup
     const blob = new Blob([JSON.stringify({ timestamp: new Date().toISOString(), products, sales, customers, suppliers, users, settings, debts, zakatRecords, employeeSessions, supplierInvoices, supplierDebts, customInvoices }, null, 2)], { type: 'application/json' });
@@ -389,7 +393,7 @@ const App: React.FC = () => {
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
 
     setTimeout(async () => {
-      if (window.confirm('✅ تم تحميل النسخة الاحتياطية. هل تريد المتابعة في إعادة التعيين؟')) {
+      if (await askConfirm('✅ تم تحميل النسخة الاحتياطية. هل تريد المتابعة في إعادة التعيين؟')) {
         localStorage.clear();
         await clearStore();
         window.location.reload();
@@ -398,14 +402,39 @@ const App: React.FC = () => {
     return true;
   };
 
+  // v2.9.10: البرنامج يحمل اسم المتجر (عنوان النافذة، والمجموعة على المركز)
+  React.useEffect(() => {
+    const n = (settings.storeName || '').replace(/\s*-\s*MATJARI\s*$/i, '').trim();
+    document.title = n && n !== 'متجري' ? `${n} | متجري` : 'MATJARI | متجري';
+    if (n) followStoreName(n);
+  }, [settings.storeName]);
+
+  // v2.9.10: فحص التحديثات عند الإقلاع (مرة يومياً) — للمدير فقط
+  const updateCheckedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (updateCheckedRef.current || currentUser?.role !== 'admin') return;
+    updateCheckedRef.current = true;
+    startUpdateAutoCheck(() => setActiveTab('settings'));
+  }, [currentUser]);
+
   // Admin password validator for delete confirmations
   React.useEffect(() => {
     (window as any).__matjariValidateAdminPass = (pass: string): boolean => {
       const admin = users.find(u => u.role === 'admin');
       return admin ? admin.password === pass : false;
     };
-    return () => { delete (window as any).__matjariValidateAdminPass; };
-  }, [users]);
+    // v2.9.10: إدارة المزامنة — المدير، أو مشرف المزامنة المسجّل حالياً (بكلمة مروره هو)
+    (window as any).__matjariCanManageSync = (): boolean => {
+      const u = currentUser && users.find(x => x.id === currentUser.id);
+      return !!u && (u.role === 'admin' || !!u.syncAdmin);
+    };
+    (window as any).__matjariValidateSyncPass = (pass: string): boolean => {
+      if (users.some(u => u.role === 'admin' && u.password === pass)) return true;
+      const u = currentUser && users.find(x => x.id === currentUser.id);
+      return !!u && !!u.syncAdmin && u.password === pass;
+    };
+    return () => { ['__matjariValidateAdminPass', '__matjariCanManageSync', '__matjariValidateSyncPass'].forEach(k => delete (window as any)[k]); };
+  }, [users, currentUser]);
 
   // Reprint sale invoice from SearchHub
   React.useEffect(() => {
@@ -436,6 +465,12 @@ const App: React.FC = () => {
         ? prev.map(i => i.id === product.id ? { ...i, quantity: i.quantity + 1 } : i)
         : [...prev, { ...product, quantity: 1 }];
     });
+  };
+
+  // v2.9.10: مغادرة الإعدادات بتغييرات غير محفوظة ⇒ سؤال المدير (حفظ أو تراجع) أولاً
+  const goToTab = async (tab: string) => {
+    if (activeTab === 'settings' && tab !== 'settings') await (window as any).__matjariBeforeLeaveSettings?.();
+    setActiveTab(tab);
   };
 
   const handleNavigateToTab = (tab: string, itemId?: string) => {
@@ -595,7 +630,7 @@ const App: React.FC = () => {
     <ErrorBoundary>
     <TrialBanner state={licenseState} onActivate={() => setLicenseModalOpen(true)} />
     <LicenseActivation open={licenseModalOpen} onClose={() => setLicenseModalOpen(false)} onActivated={() => setLicenseModalOpen(false)} />
-    <Layout activeTab={activeTab} setActiveTab={setActiveTab} settings={settings} currentUser={currentUser} t={t}>
+    <Layout activeTab={activeTab} setActiveTab={goToTab} settings={settings} currentUser={currentUser} t={t}>
       {/* Sale saving overlay */}
       {isSavingSale && (
         <div className="fixed inset-0 bg-black/90 backdrop-blur-md z-[9999] flex items-center justify-center p-4">
@@ -683,7 +718,7 @@ const App: React.FC = () => {
           onConsumeInitialSaleId={() => setEditorInitialSaleId(null)}
         />
       )}
-      {activeTab === 'zakat' && (
+      {activeTab === 'zakat' && currentUser?.role === 'admin' && (
         <Zakat
           settings={settings} setSettings={setSettings}
           inventoryValue={inventoryValue} totalDebtsReceivable={totalDebtsReceivable}

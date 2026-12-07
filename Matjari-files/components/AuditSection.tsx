@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { History, Search, Download } from 'lucide-react';
 import { getAudit, onAuditChange, AuditEntry, getStoreInfo } from '../src/store/yjs-store';
 
-interface Props { t: any }
+interface Props { t: any; defaultOpen?: boolean }
 
 const COL: Record<string, string> = {
   products: 'المنتجات', customers: 'الزبائن', suppliers: 'الموردون', sales: 'المبيعات', users: 'المستخدمون',
@@ -28,13 +28,13 @@ const describe = (e: AuditEntry): string => {
 
 const PAGE = 50;
 
-export const AuditSection: React.FC<Props> = ({ t }) => {
+export const AuditSection: React.FC<Props> = ({ t, defaultOpen }) => {
   const [rev, setRev] = useState(0);
   const [q, setQ] = useState('');
   const [col, setCol] = useState('');
   const [dev, setDev] = useState('');
   const [limit, setLimit] = useState(PAGE);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!defaultOpen);
   const enabled = getStoreInfo().mode === 'yjs';
 
   useEffect(() => onAuditChange(() => setRev(r => r + 1)), []);

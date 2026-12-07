@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { HtmlPreview, HtmlPreviewHandle, mmToPx } from './HtmlPreview';
 import { qrSvgDataUrl } from '../src/qr-util';
+import { APP_ICON_DATA_URL } from '../src/app-icon';
 import { getInvoiceColors } from '../src/receipt-renderer';
 import {
   CustomInvoice, CustomInvoiceItem, Customer, Product, Sale, Debt,
@@ -401,7 +402,6 @@ export const InvoiceEditor: React.FC<InvoiceEditorProps> = ({
     const titleFs = isA5 ? '20pt' : '28pt';
     const bodyFs = isA5 ? '8pt' : '9pt';
 
-    const logoSvg = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%"><path d="M32 35V28C32 18 40 10 50 10C60 10 68 18 68 28V35" stroke="${tableColor}" stroke-width="8" stroke-linecap="round" fill="none"/><rect x="15" y="35" width="70" height="55" rx="15" fill="${tableColor}"/><path d="M40 55L50 65L60 55" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
     const payLabel = inv.paymentMethod === 'cash' ? 'نقداً' : inv.paymentMethod === 'card' ? 'بطاقة بنكية' : inv.paymentMethod === 'transfer' ? 'حوالة' : 'آجل';
     const dateStr = new Date(inv.date).toLocaleDateString('ar-MA');
 
@@ -611,7 +611,7 @@ export const InvoiceEditor: React.FC<InvoiceEditorProps> = ({
     <!-- رأس الصفحة -->
     <div class="top-row">
       <div class="brand-block">
-        <div class="logo-card">${storeLogo ? `<img src="${storeLogo}" alt="logo"/>` : logoSvg}</div>
+        <div class="logo-card"><img src="${storeLogo || APP_ICON_DATA_URL}" alt="logo"/></div>
         <div class="brand-text">
           <h2>${esc(settings.storeName || 'متجري')}</h2>
           ${settings.storeSubtitle ? `<p>${esc(settings.storeSubtitle)}</p>` : ''}

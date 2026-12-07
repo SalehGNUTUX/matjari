@@ -115,6 +115,27 @@ ipcMain.handle('backup-open-dir', () => shell.openPath(backupDir()));
 ipcMain.handle('get-platform',    () => process.platform);
 ipcMain.handle('get-app-version', () => app.getVersion());
 
+// ─── التحديث من داخل التطبيق (v2.9.10 — updater.js) ─────────────
+const updater = require('./updater');
+let lastAsset = null;
+ipcMain.handle('update-check', async (_e, opts = {}) => {
+  const r = await updater.checkForUpdate({ allowPrerelease: !!opts.allowPrerelease });
+  lastAsset = r.asset || null;
+  return r;
+});
+// التنزيل لا يقبل رابطاً من الواجهة — فقط الحزمة التي وجدها آخر فحص
+ipcMain.handle('update-download', async (e) => {
+  if (!lastAsset) return { ok: false, error: 'لا توجد حزمة — افحص أولاً' };
+  return updater.downloadUpdate(lastAsset, p => { try { e.sender.send('update-progress', p); } catch {} });
+});
+ipcMain.handle('update-cancel', () => updater.cancelDownload());
+ipcMain.handle('update-install', (_e, file) => updater.installUpdate(file));
+ipcMain.handle('update-restart', () => updater.restartApp());
+ipcMain.handle('update-reveal', (_e, file) => updater.reveal(file));
+ipcMain.handle('open-external', (_e, url) => {
+  if (/^https:\/\/(github\.com|codeberg\.org|gnutux\.codeberg\.page|salehgnutux\.github\.io)\//.test(String(url))) return shell.openExternal(url);
+});
+
 // ─── Main window ────────────────────────────────────────────────
 function createWindow() {
   const iconPath = path.join(__dirname, 'public', 'icon.png');

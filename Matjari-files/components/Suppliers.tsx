@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { askConfirm } from './PasswordDialog';
 import { CountdownRing } from './CountdownRing';
 import {
   Search, Plus, Trash2, Edit2, Truck, Phone, Mail, MapPin, X, ChevronDown, ChevronUp,
@@ -275,17 +276,17 @@ export const Suppliers: React.FC<SuppliersProps> = ({
       'confirmDeleteSupplierInvoice',
       t.confirm_delete_invoice || 'حذف فاتورة شراء',
       `${inv?.supplierName || ''} — ${inv?.total.toFixed(2) || ''} ${cur}`,
-      () => { if (window.confirm(t.confirm_delete_invoice || 'حذف هذه الفاتورة نهائياً؟ سيُحذف الدين المرتبط بها أيضاً.')) doIt(); }
+      () => { askConfirm(t.confirm_delete_invoice || 'حذف هذه الفاتورة نهائياً؟ سيُحذف الدين المرتبط بها أيضاً.').then(y => { if (y) doIt(); }); }
     );
   };
 
   // ─── إجراءات الديون ───────────────────────────────────────────
-  const recordPayment = () => {
+  const recordPayment = async () => {
     if (!paymentModal) return;
     const amt = parseFloat(paymentModal.amount);
     if (!amt || amt <= 0) { alert(t.invalid_amount || 'مبلغ غير صالح'); return; }
     if (amt > paymentModal.debt.remainingAmount + 0.001) {
-      if (!window.confirm(t.exceeds_remaining || `المبلغ أكبر من المتبقي. متابعة؟`)) return;
+      if (!await askConfirm(t.exceeds_remaining || `المبلغ أكبر من المتبقي. متابعة؟`)) return;
     }
     guardAction(
       'confirmRecordSupplierPayment',

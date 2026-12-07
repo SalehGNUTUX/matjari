@@ -412,10 +412,6 @@ export const POS: React.FC<POSProps> = ({
   };
 
   // ── Receipt ────────────────────────────────────────────────────────
-  // شعار المتجر: صورة مرفوعة أو أيقونة افتراضية
-  const logoHTML = (settings as any).storeLogo
-    ? `<img src="${String((settings as any).storeLogo || '')}" style="width:60px;height:60px;object-fit:contain;margin-bottom:4px" />`
-    : `<svg width="40" height="40" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="M32 35V28C32 18 40 10 50 10C60 10 68 18 68 28V35" stroke="#3b82f6" stroke-width="8" stroke-linecap="round" fill="none"/><rect x="15" y="35" width="70" height="55" rx="15" fill="#3b82f6"/><path d="M40 55L50 65L60 55" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
 
   const generateQRData = () => {
     if (!pendingSale) return '';

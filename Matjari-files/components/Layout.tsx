@@ -29,7 +29,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
     { id: 'suppliers', icon: <Truck size={20} />,          label: t.suppliers || 'الموردون', visible: isAdmin },
     { id: 'invoice-editor', icon: <FileText size={20} />,  label: t.invoice_editor || 'محرر الفواتير', visible: isAdmin },
     { id: 'debts',     icon: <CreditCard size={20} />,     label: t.debts || 'الديون',       visible: true },
-    { id: 'zakat',     icon: <Star size={20} />,           label: t.zakat || 'الزكاة',       visible: true },
+    { id: 'zakat',     icon: <Star size={20} />,           label: t.zakat || 'الزكاة',       visible: currentUser.role === 'admin' },
     { id: 'customers', icon: <Users size={20} />,          label: t.customers || 'الزبائن',  visible: true },
     { id: 'settings',  icon: <SettingsIcon size={20} />,   label: t.settings || 'الإعدادات', visible: true },
   ].filter(i => i.visible);
@@ -61,7 +61,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
         {/* Logo */}
         <div className="flex flex-col items-center lg:items-start p-3 lg:p-4 border-b border-gray-100 dark:border-white/5">
           <div className="flex items-center gap-2">
-            <Logo size={32} />
+            <Logo size={32} name={settings.storeName} image={(settings as any).storeLogo} />
             <div className="hidden lg:block min-w-0">
               <p className="text-xs font-black text-gray-800 dark:text-white truncate">{currentUser.name || currentUser.username}</p>
               <p className="text-[10px] text-primary font-bold uppercase tracking-wide">
@@ -84,7 +84,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
             <span className="text-[9px] font-bold">SalehGNUTUX</span>
             <Github size={10} />
           </a>
-          <p className="text-[9px] text-gray-400 text-center font-bold">v2.9.9-beta</p>
+          <p className="text-[9px] text-gray-400 text-center font-bold">v2.9.10</p>
         </div>
       </aside>
 
@@ -94,7 +94,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
         {/* Mobile top bar */}
         <header className="md:hidden flex items-center justify-between px-3 py-1.5 bg-white dark:bg-[#111827] border-b border-gray-200 dark:border-white/5 sticky top-0 z-40 no-print">
           <div className="flex items-center gap-2">
-            <Logo size={20} />
+            <Logo size={20} name={settings.storeName} image={(settings as any).storeLogo} />
             <span className="text-xs font-black text-gray-700 dark:text-gray-200">
               {allItems.find(i => i.id === activeTab)?.label || ''}
             </span>
@@ -146,7 +146,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
             {/* Drawer header */}
             <div className="flex items-center justify-between p-4 border-b border-gray-100 dark:border-white/5">
               <div className="flex items-center gap-3">
-                <Logo size={32} />
+                <Logo size={32} name={settings.storeName} image={(settings as any).storeLogo} />
                 <div>
                   <p className="text-sm font-black text-gray-800 dark:text-white">{currentUser.name || currentUser.username}</p>
                   <p className="text-xs text-primary font-bold">{currentUser.role === 'admin' ? (t.admin || 'مدير') : (t.seller || 'بائع')}</p>
@@ -177,7 +177,7 @@ export const Layout: React.FC<LayoutProps> = ({ children, activeTab, setActiveTa
                 <span>SalehGNUTUX</span>
                 <Github size={10} />
               </a>
-              <p className="text-[9px] text-gray-400 font-bold mt-1">متجري v2.9.9-beta</p>
+              <p className="text-[9px] text-gray-400 font-bold mt-1">متجري v2.9.10</p>
             </div>
           </div>
         </div>

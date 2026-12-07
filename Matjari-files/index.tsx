@@ -1,4 +1,5 @@
 import './index.css';
+import './vendor/fontawesome/css/all.min.css'; // Font Awesome Free 6.7.2 (محلي — يعمل دون إنترنت)
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
@@ -6,6 +7,9 @@ import { initStore, pruneAudit } from './src/store/yjs-store';
 import { startSync, loadSyncConfig } from './src/sync/lan-sync';
 import { JoinScreen } from './components/JoinScreen';
 import { initAutoBackup } from './src/backup/auto-backup';
+import { installAppDialogs } from './components/PasswordDialog';
+
+installAppDialogs();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('Could not find root element');

@@ -4,6 +4,7 @@
  * القبول يحتاج كلمة مرور المدير، ورمز التحقق يجب أن يطابق الظاهر على الجهاز الطالب.
  */
 import React, { useEffect, useState } from 'react';
+import { askAdminPassword } from './PasswordDialog';
 import { UserPlus, Monitor, Smartphone, Globe } from 'lucide-react';
 import { onPairRequests, respondPairing, PairRequest } from '../src/sync/lan-sync';
 
@@ -16,10 +17,8 @@ export const PairRequestPrompt: React.FC<{ t: any }> = ({ t }) => {
   const r = reqs[0];
   if (!r) return null;
 
-  const accept = () => {
-    const pass = prompt(t.sync_admin_pass || '🔒 كلمة مرور المدير:');
-    if (pass === null) return;
-    if (!(window as any).__matjariValidateAdminPass?.(pass)) { alert(t.wrong_password || 'كلمة المرور خاطئة'); return; }
+  const accept = async () => {
+    if (!(await askAdminPassword(t.sync_admin_pass || '🔒 كلمة مرور المدير:'))) return;
     respondPairing(r.cid, true);
   };
 

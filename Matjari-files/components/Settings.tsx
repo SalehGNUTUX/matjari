@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { CountdownRing } from './CountdownRing';
 import { ChevronDown, ChevronUp, LogOut, ShoppingBag, Lock, UserPlus, Trash2, ShieldAlert, Download, Github, Sun, Moon, Star, Users, RefreshCcw, X, UserCog, Edit2, RotateCcw, Settings2, Percent, Key, Globe, Shield, Gift, CreditCard, Languages, FileText } from 'lucide-react';
 import { AppSettings, User as AuthUser, ReceiptSize, Language } from '../types';
@@ -7,6 +7,9 @@ import { StorageSection } from './StorageSection';
 import { SyncSection } from './SyncSection';
 import { BackupSection } from './BackupSection';
 import { AuditSection } from './AuditSection';
+import { UpdateSection } from './UpdateSection';
+import { SETTINGS_TILES, SettingsGrid, SettingsPageHeader, ShareAppSection, AboutSection, useSettingsPage } from './SettingsTiles';
+import { askChoice } from './PasswordDialog';
 import { snapshotStore } from '../src/store/yjs-store';
 
 interface SettingsProps {
@@ -31,14 +34,39 @@ interface SettingsProps {
 }
 
 export const Settings: React.FC<SettingsProps> = ({
-  settings, setSettings, users, setUsers, currentUser, onUpdateCurrentUser, onLogout, onResetSystem, products, sales, customers, suppliers, debts = [], zakatRecords = [], employeeSessions = [], supplierInvoices = [], supplierDebts = [], t = {}
+  settings: liveSettings, setSettings: setLiveSettings, users, setUsers, currentUser, onUpdateCurrentUser, onLogout, onResetSystem, products, sales, customers, suppliers, debts = [], zakatRecords = [], employeeSessions = [], supplierInvoices = [], supplierDebts = [], t = {}
 }) => {
+  // ── v2.9.10: التعديلات مسودّة حتى يؤكّدها المدير («حفظ التغييرات») أو يلغيها ──
+  // settings/setSettings داخل هذا الملف = المسودّة؛ الإعدادات الحية لا تتغيّر قبل الحفظ.
+  const [settings, setSettings] = useState<AppSettings>(liveSettings);
+  const prevLive = useRef(liveSettings);
+  const settingsDirty = useMemo(() => JSON.stringify(settings) !== JSON.stringify(liveSettings), [settings, liveSettings]);
+  useEffect(() => {
+    // تغيّر في الإعدادات الحية (مزامنة من جهاز آخر، الوضع الداكن…): تُتبَع ما لم تكن هناك مسودّة
+    if (JSON.stringify(settings) === JSON.stringify(prevLive.current)) setSettings(liveSettings);
+    prevLive.current = liveSettings;
+  }, [liveSettings]);
+  const saveDraft = () => setLiveSettings(settings);
+  const discardDraft = () => setSettings(liveSettings);
+  const dirtyRef = useRef(false); dirtyRef.current = settingsDirty;
+  const draftRef = useRef(settings); draftRef.current = settings;
+  const liveRef = useRef(liveSettings); liveRef.current = liveSettings;
+  /** قبل مغادرة القسم/الإعدادات: حفظ أو تراجع — لا مغادرة بتغييرات معلّقة */
+  const resolveDraft = async () => {
+    if (!dirtyRef.current) return;
+    const save = await askChoice(t.unsaved_changes || 'لديك تغييرات غير محفوظة في الإعدادات.\nهل تريد حفظها أم التراجع عنها؟', t.save_changes || 'حفظ التغييرات', t.discard_changes || 'تراجع عنها');
+    if (save) setLiveSettings(draftRef.current); else setSettings(liveRef.current);
+  };
+  useEffect(() => {
+    (window as any).__matjariBeforeLeaveSettings = resolveDraft;
+    return () => { delete (window as any).__matjariBeforeLeaveSettings; };
+  });
   const [resetStep, setResetStep] = useState<'none' | 'auth' | 'warning'>('none');
   const [inputPass, setInputPass] = useState('');
   const [isAddUserOpen, setIsAddUserOpen] = useState(false);
   const [expandedStaffId, setExpandedStaffId] = useState<string|null>(null);
   const [editingUser, setEditingUser] = useState<AuthUser | null>(null);
-  const [newUser, setNewUser] = useState({ username: '', password: '', role: 'seller' as const });
+  const [newUser, setNewUser] = useState<{ username: string; password: string; role: 'seller' | 'admin'; syncAdmin?: boolean }>({ username: '', password: '', role: 'seller' });
   const [securityPending, setSecurityPending] = useState<keyof AppSettings['security'] | 'staff-management' | 'reset-system' | 'allowEmployeeCartPriceEdit' | null>(null);
   const [undoDelete, setUndoDelete] = useState<{ user: AuthUser, timer: any, timeLeft: number } | null>(null);
 
@@ -56,7 +84,7 @@ export const Settings: React.FC<SettingsProps> = ({
 
   const [oldPasswordModal, setOldPasswordModal] = useState<{
     show: boolean;
-    newUser: { username: string; password: string; role: 'seller' | 'admin' };
+    newUser: { username: string; password: string; role: 'seller' | 'admin'; syncAdmin?: boolean };
     editingUser: AuthUser;
     passwordInput: string;
   } | null>(null);
@@ -65,6 +93,9 @@ export const Settings: React.FC<SettingsProps> = ({
   const formRef = useRef<HTMLDivElement>(null);
 
   const isAdmin = currentUser.role === 'admin';
+  // v2.9.10: الإعدادات بطاقات — كل بطاقة تفتح قسمها وحده
+  const [page, setPage] = useSettingsPage(resolveDraft);
+  const tiles = SETTINGS_TILES(t);
 
   const [isInitialized, setIsInitialized] = useState(false);
 
@@ -89,13 +120,13 @@ export const Settings: React.FC<SettingsProps> = ({
 
       if (detectedLanguage !== settings.interfaceLanguage) {
         // تحديث اللغة فقط إذا كانت مختلفة عن اللغة الحالية
-        setSettings(prev => ({
+        setLiveSettings(prev => ({
           ...prev,
           interfaceLanguage: detectedLanguage
         }));
       }
     }
-  }, [settings.autoDetectLanguage, setSettings]);
+  }, [settings.autoDetectLanguage]);
 
   useEffect(() => {
     let interval: any;
@@ -149,6 +180,7 @@ export const Settings: React.FC<SettingsProps> = ({
       setInputPass('');
     } else {
       alert(t.wrong_password || 'كلمة المرور خاطئة! الدخول محجوز للمدير.');
+      setInputPass('');
     }
   };
 
@@ -184,7 +216,8 @@ export const Settings: React.FC<SettingsProps> = ({
         ...targetUser,
         username: userData.username,
         password: passwordToSave,
-        role: userData.role
+        role: userData.role,
+        syncAdmin: userData.role === 'seller' && !!userData.syncAdmin
       };
 
       const updatedUsers = users.map(u => u.id === targetUser.id ? updatedUser : u);
@@ -207,8 +240,9 @@ export const Settings: React.FC<SettingsProps> = ({
         id: Math.random().toString(36).substr(2, 6),
         username: userData.username,
         password: passwordToSave,
-        role: userData.role
-      };
+        role: userData.role,
+        syncAdmin: userData.role === 'seller' && !!userData.syncAdmin
+      } as AuthUser;
       const updatedUsers = [...users, updatedUser];
       setUsers(updatedUsers);
       localStorage.setItem('users', JSON.stringify(updatedUsers));
@@ -286,7 +320,8 @@ export const Settings: React.FC<SettingsProps> = ({
             setNewUser({
               username: staffPasswordModal.user.username,
               password: '',
-              role: staffPasswordModal.user.role
+              role: staffPasswordModal.user.role,
+              syncAdmin: !!staffPasswordModal.user.syncAdmin
             });
             setIsAddUserOpen(true);
           }
@@ -387,11 +422,11 @@ export const Settings: React.FC<SettingsProps> = ({
       <div className="max-w-6xl mx-auto space-y-6 font-cairo pb-20 animate-in fade-in select-none" dir="rtl">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white dark:bg-[#1e293b] p-4 sm:p-8 rounded-2xl sm:rounded-[2.5rem] gap-3 border border-gray-100 dark:border-white/5 shadow-sm transition-colors">
       <div className="flex items-center gap-4">
-      <button onClick={onLogout} className="bg-red-500 hover:bg-red-600 text-white px-10 py-4 rounded-2xl font-black shadow-lg shadow-red-500/20 active:scale-95 transition-all flex items-center gap-3">
+      <button onClick={async () => { await resolveDraft(); onLogout(); }} className="bg-red-500 hover:bg-red-600 text-white px-10 py-4 rounded-2xl font-black shadow-lg shadow-red-500/20 active:scale-95 transition-all flex items-center gap-3">
       <LogOut size={20} /> {t.logout || 'خروج'}
       </button>
       <button
-      onClick={() => setSettings(s => ({...s, theme: s.theme === 'dark' ? 'light' : 'dark'}))}
+      onClick={() => { const th = settings.theme === 'dark' ? 'light' : 'dark'; setLiveSettings(s => ({ ...s, theme: th as any })); setSettings(s => ({ ...s, theme: th as any })); }}
       className="p-4 bg-gray-50 dark:bg-white/5 rounded-2xl text-gray-400 hover:text-primary transition-colors hover:scale-105 active:scale-95"
       title={settings.theme === 'dark' ? t.light || 'فاتح' : t.dark || 'داكن'}
       >
@@ -403,10 +438,18 @@ export const Settings: React.FC<SettingsProps> = ({
       <Settings2 size={32} className="text-primary" />
       {t.settings || 'الإعدادات'}
       </h1>
-      <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.9</p>
+      <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.10</p>
       </div>
       </div>
 
+      {/* v2.9.10: مشرف المزامنة (بائع منحه المدير الصلاحية) يصل لبطاقتَي المزامنة والسجل */}
+      {(currentUser as any).syncAdmin && (<>
+        {page === null && <SettingsGrid tiles={tiles.filter(x => x.id === 'sync' || x.id === 'audit')} onOpen={setPage} />}
+        {page !== null && <SettingsPageHeader tile={tiles.find(x => x.id === page)} onBack={() => setPage(null)} t={t} />}
+        {page === 'sync' && <SyncSection t={t} storeName={settings.storeName} />}
+        {page === 'audit' && <AuditSection t={t} defaultOpen />}
+      </>)}
+      {page === null && (
       <div className="flex flex-col items-center justify-center bg-white dark:bg-[#1e293b] p-16 rounded-[2.5rem] border border-gray-100 dark:border-white/5 shadow-sm min-h-[400px]">
       <div className="text-center space-y-8">
       <div className="flex justify-center">
@@ -438,6 +481,8 @@ export const Settings: React.FC<SettingsProps> = ({
       </div>
       </div>
       </div>
+
+      )}
 
       <div className="flex flex-col items-center gap-6 bg-white/5 dark:bg-black/20 p-10 rounded-[2.5rem] border border-white/10 dark:border-white/5 backdrop-blur-sm mt-10">
       <div className="flex items-center gap-6 text-gray-400">
@@ -482,13 +527,14 @@ export const Settings: React.FC<SettingsProps> = ({
       </div>
     )}
 
+    {page === null && (
     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white dark:bg-[#1e293b] p-4 sm:p-8 rounded-2xl sm:rounded-[2.5rem] gap-3 border border-gray-100 dark:border-white/5 shadow-sm transition-colors">
     <div className="flex items-center gap-4">
-    <button onClick={onLogout} className="bg-red-500 hover:bg-red-600 text-white px-10 py-4 rounded-2xl font-black shadow-lg shadow-red-500/20 active:scale-95 transition-all flex items-center gap-3">
+    <button onClick={async () => { await resolveDraft(); onLogout(); }} className="bg-red-500 hover:bg-red-600 text-white px-10 py-4 rounded-2xl font-black shadow-lg shadow-red-500/20 active:scale-95 transition-all flex items-center gap-3">
     <LogOut size={20} /> {t.logout || 'خروج'}
     </button>
     <button
-    onClick={() => setSettings(s => ({...s, theme: s.theme === 'dark' ? 'light' : 'dark'}))}
+    onClick={() => { const th = settings.theme === 'dark' ? 'light' : 'dark'; setLiveSettings(s => ({ ...s, theme: th as any })); setSettings(s => ({ ...s, theme: th as any })); }}
     className="p-4 bg-gray-50 dark:bg-white/5 rounded-2xl text-gray-400 hover:text-primary transition-colors hover:scale-105 active:scale-95"
     title={settings.theme === 'dark' ? t.light || 'فاتح' : t.dark || 'داكن'}
     >
@@ -500,11 +546,25 @@ export const Settings: React.FC<SettingsProps> = ({
     <Settings2 size={32} className="text-primary" />
     {t.settings || 'الإعدادات'}
     </h1>
-    <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.9</p>
+    <p className="text-[10px] text-gray-400 font-bold mt-2">نظام متجري الذكي v2.9.10</p>
     </div>
     </div>
+    )}
 
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+    {settingsDirty && (
+      <div className="sticky top-2 z-40 flex flex-wrap items-center gap-2 bg-amber-50 dark:bg-amber-900/40 border border-amber-300 dark:border-amber-500/40 rounded-2xl p-3 shadow-lg" dir="rtl">
+        <i className="fa-solid fa-pen-to-square text-amber-600" aria-hidden="true" />
+        <p className="flex-1 text-xs font-black text-amber-800 dark:text-amber-200">{t.unsaved_bar || 'تغييرات غير محفوظة — لن تُطبَّق قبل الحفظ'}</p>
+        <button onClick={discardDraft} className="px-4 py-2 rounded-xl bg-gray-200 dark:bg-gray-700 dark:text-white text-xs font-black active:scale-95">{t.discard_changes || 'تراجع عنها'}</button>
+        <button onClick={saveDraft} className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-black active:scale-95 flex items-center gap-1.5"><i className="fa-solid fa-check" aria-hidden="true" /> {t.save_changes || 'حفظ التغييرات'}</button>
+      </div>
+    )}
+    {page === null && <SettingsGrid tiles={tiles} onOpen={setPage} />}
+    {page !== null && <SettingsPageHeader tile={tiles.find(x => x.id === page)} onBack={() => setPage(null)} t={t} />}
+    {page === 'share' && <ShareAppSection t={t} />}
+
+    <div className="grid grid-cols-1 gap-6">
+    {page === 'identity' && (
     <section className="bg-white dark:bg-[#1e293b] p-4 sm:p-8 rounded-2xl sm:rounded-[2.5rem] border border-gray-100 dark:border-white/5 shadow-sm">
     <h2 className="text-lg font-black text-gray-800 dark:text-white flex items-center gap-3 justify-end opacity-80 mb-8">{t.store_identity || 'الهوية التجارية'} <ShoppingBag size={20} className="text-primary" /></h2>
     <div className="space-y-6">
@@ -581,7 +641,9 @@ export const Settings: React.FC<SettingsProps> = ({
     </div>
     </div>
     </section>
+    )}
 
+    {page === 'language' && (
     <section className="bg-white dark:bg-[#1e293b] p-4 sm:p-8 rounded-2xl sm:rounded-[2.5rem] border border-gray-100 dark:border-white/5 shadow-sm">
     <h2 className="text-lg font-black text-gray-800 dark:text-white flex items-center gap-3 justify-end opacity-80 mb-8">{t.language_settings || 'إعدادات اللغة'} <Languages size={20} className="text-blue-500" /></h2>
     <div className="space-y-6">
@@ -657,7 +719,7 @@ export const Settings: React.FC<SettingsProps> = ({
     ⚠️ {t.language_change_warning || 'تغيير لغة الواجهة يتطلب إعادة تحميل البرنامج لتفعيل التغييرات'}
     </p>
     <button
-    onClick={() => window.location.reload()}
+    onClick={async () => { if (settingsDirty) { saveDraft(); await new Promise(r => setTimeout(r, 900)); } window.location.reload(); }}
     className="mt-2 bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded-xl text-xs font-black w-full transition-all"
     >
     {t.reload_now || 'إعادة تحميل الآن'}
@@ -665,9 +727,11 @@ export const Settings: React.FC<SettingsProps> = ({
     </div>
     </div>
     </section>
+    )}
     </div>
 
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <div className="grid grid-cols-1 gap-6">
+    {page === 'system' && (
     <section className="bg-white dark:bg-[#1e293b] p-4 sm:p-8 rounded-2xl sm:rounded-[2.5rem] border border-gray-100 dark:border-white/5 shadow-sm">
     <h2 className="text-lg font-black text-gray-800 dark:text-white flex items-center gap-3 justify-end opacity-80 mb-8">{t.system_options || 'خيارات النظام'} <Settings2 size={20} className="text-primary" /></h2>
     <div className="space-y-4">
@@ -735,8 +799,10 @@ export const Settings: React.FC<SettingsProps> = ({
     </div>
     </div>
     </section>
+    )}
 
     {/* ===== تخصيص محرّر الفواتير ===== */}
+    {page === 'invoice' && (
     <section className="bg-white dark:bg-[#1e293b] p-4 sm:p-8 rounded-2xl sm:rounded-[2.5rem] border border-gray-100 dark:border-white/5 shadow-sm">
     <h2 className="text-lg font-black text-gray-800 dark:text-white flex items-center gap-3 justify-end mb-6">
       {t.invoice_customization || 'تخصيص محرّر الفواتير'} <FileText size={20} className="text-primary" />
@@ -841,8 +907,10 @@ export const Settings: React.FC<SettingsProps> = ({
         className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm dark:text-white"/>
     </div>
     </section>
+    )}
 
     {/* ===== أنواع البيع المتاحة ===== */}
+    {page === 'saletypes' && (
     <section className="bg-white dark:bg-[#1e293b] p-4 sm:p-8 rounded-2xl sm:rounded-[2.5rem] border border-gray-100 dark:border-white/5 shadow-sm">
     <h2 className="text-lg font-black text-gray-800 dark:text-white flex items-center gap-3 justify-end mb-6">
       {t.enabled_sale_types || 'أنواع البيع المتاحة'} <ShoppingBag size={20} className="text-primary" />
@@ -923,8 +991,10 @@ export const Settings: React.FC<SettingsProps> = ({
     </div>
     )}
     </section>
+    )}
 
     {/* ===== إعدادات الزكاة ===== */}
+    {page === 'zakat' && (
     <section className="bg-white dark:bg-[#1e293b] p-4 sm:p-8 rounded-2xl sm:rounded-[2.5rem] border border-gray-100 dark:border-white/5 shadow-sm">
     <h2 className="text-lg font-black text-gray-800 dark:text-white flex items-center gap-3 justify-end mb-6">
     {t.zakat_settings || 'إعدادات الزكاة'} <span className="text-yellow-500 text-2xl">⭐</span>
@@ -959,7 +1029,9 @@ export const Settings: React.FC<SettingsProps> = ({
     </div>
     </div>
     </section>
+    )}
 
+    {page === 'staff' && (
     <section className="bg-white dark:bg-[#1e293b] p-4 sm:p-8 rounded-2xl sm:rounded-[2.5rem] border border-gray-100 dark:border-white/5 shadow-sm">
     <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
     <button
@@ -1018,7 +1090,7 @@ export const Settings: React.FC<SettingsProps> = ({
               <div className="flex gap-2 mt-3">
                 <button onClick={() => {
                   if(settings.security.confirmDeleteUsers){setStaffPasswordModal({show:true,action:'edit',user:u,passwordInput:''});return;}
-                  setEditingUser(u);setNewUser({username:u.username,password:'',role:u.role});setIsAddUserOpen(true);setExpandedStaffId(null);
+                  setEditingUser(u);setNewUser({username:u.username,password:'',role:u.role,syncAdmin:!!u.syncAdmin});setIsAddUserOpen(true);setExpandedStaffId(null);
                 }} className="flex-1 flex items-center justify-center gap-1.5 bg-primary/10 text-primary py-2 rounded-xl text-xs font-bold hover:bg-primary hover:text-white transition-all">
                   <Edit2 size={13}/> {t.edit||'تعديل'}
                 </button>
@@ -1057,8 +1129,10 @@ export const Settings: React.FC<SettingsProps> = ({
     </div>
     </div>
     </section>
+    )}
     </div>
 
+    {page === 'locks' && (
     <section className="bg-white dark:bg-[#1e293b] p-4 sm:p-8 rounded-2xl sm:rounded-[2.5rem] border border-gray-100 dark:border-white/5 shadow-sm">
     <h2 className="text-lg font-black text-gray-800 dark:text-white flex items-center gap-3 justify-end opacity-80 mb-8">{t.delete_locks || 'أقفال الحذف (تأكيد المدير)'} <Lock size={20} className="text-red-500" /></h2>
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1091,12 +1165,25 @@ export const Settings: React.FC<SettingsProps> = ({
     ⚠️ {t.delete_locks_note || 'عند تفعيل أي قفل، سيطلب النظام كلمة المرور عند كل عملية حذف أو تعديل'}
     </p>
     </section>
+    )}
 
+    {page === 'sync' && (
     <SyncSection t={t} storeName={settings.storeName} />
-    <AuditSection t={t} />
+    )}
+    {page === 'audit' && (
+    <AuditSection t={t} defaultOpen />
+    )}
+    {page === 'backup' && (
     <BackupSection t={t} />
+    )}
+    {page === 'storage' && (
     <StorageSection t={t} />
+    )}
+    {page === 'updates' && (
+    <UpdateSection t={t} />
+    )}
 
+    {page === 'maintenance' && (
     <section className="bg-red-600/5 p-6 sm:p-16 rounded-2xl sm:rounded-[4rem] border-4 border-dashed border-red-600/20 text-center space-y-10 shadow-sm">
     <ShieldAlert className="mx-auto text-red-600 opacity-80" size={72} />
     <h2 className="text-3xl font-black text-red-600 uppercase tracking-tighter">{t.maintenance_zone || 'منطقة الصيانة والعمليات الخطرة'}</h2>
@@ -1115,35 +1202,9 @@ export const Settings: React.FC<SettingsProps> = ({
       </div>
     )}
     </section>
+    )}
 
-    <div className="flex flex-col items-center gap-6 bg-white/5 dark:bg-black/20 p-10 rounded-[2.5rem] border border-white/10 dark:border-white/5 backdrop-blur-sm mt-10">
-    <div className="flex items-center gap-6 text-gray-400">
-    <div className="flex items-center gap-2">
-    <ShieldAlert size={14} className="text-primary" />
-    <span className="text-[10px] font-black uppercase tracking-widest">GNU GPL v3.0</span>
-    </div>
-    </div>
-
-    <div className="w-full h-px bg-white/5 dark:bg-gray-700"></div>
-
-    <div className="flex flex-col items-center gap-2 group">
-    <p className="text-[10px] text-gray-500 dark:text-gray-400 font-bold uppercase tracking-[0.2em]">{t.open_source_project || 'مشروع متجري مفتوح المصدر'}</p>
-    <button
-    onClick={() => openExternalLink("https://github.com/SalehGNUTUX/matjari")}
-    className="flex items-center gap-3 text-white transition-all group-hover:text-primary"
-    >
-    <Github size={20} />
-    <span className="text-lg font-black tracking-tight">SalehGNUTUX/matjari</span>
-    </button>
-    <div className="flex items-center gap-1 text-[9px] text-primary font-bold opacity-60 group-hover:opacity-100 transition-opacity">
-    <Globe size={10} />
-    <span>github.com/SalehGNUTUX/matjari</span>
-    </div>
-    <p className="text-[9px] text-gray-400 dark:text-gray-500 font-bold mt-2 text-center">
-    {t.built_with_passion || 'مبني بشغف لتجار العالم العربي'}
-    </p>
-    </div>
-    </div>
+    {page === 'about' && <AboutSection t={t} />}
 
     {securityPending && (
       <div className="fixed inset-0 bg-black/95 backdrop-blur-2xl z-[6000] flex items-center justify-center p-4">
@@ -1295,6 +1356,13 @@ export const Settings: React.FC<SettingsProps> = ({
       <option value="seller">{t.seller_limited_permission || 'بائع (صلاحية محدودة)'}</option>
       <option value="admin">{t.admin_full_permission || 'مدير (كامل الصلاحيات)'}</option>
       </select>
+      {newUser.role === 'seller' && (
+        <label className="flex items-center gap-3 mt-4 cursor-pointer text-sm font-bold dark:text-white"
+          title={t.sync_admin_perm_tip || 'يستطيع تحديد ما يرسله ويستقبله كل جهاز في المزامنة، ومراجعة سجلّها والتراجع عن بيانات جهاز معيّن'}>
+          <input type="checkbox" checked={!!newUser.syncAdmin} onChange={e => setNewUser({ ...newUser, syncAdmin: e.target.checked })} className="w-5 h-5 accent-primary" />
+          {t.sync_admin_perm || 'مشرف المزامنة'}
+        </label>
+      )}
       {editingUser?.id === currentUser.id && newUser.role !== 'admin' && (
         <p className="text-xs text-red-500 font-bold mt-2">
         ⚠️ {t.cannot_remove_admin_self || 'لا يمكنك سحب صلاحية المدير عن حسابك النشط'}

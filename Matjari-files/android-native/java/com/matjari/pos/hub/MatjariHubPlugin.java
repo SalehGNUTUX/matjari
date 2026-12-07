@@ -387,6 +387,174 @@ public class MatjariHubPlugin extends Plugin {
   @PermissionCallback
   private void notifCb(PluginCall call) { call.resolve(); }
 
+  // ─── v2.9.10: التحديث من داخل التطبيق ─────────────────────────
+  // التنزيل في الكاش (cache-path في FileProvider) ثم شاشة التثبيت النظامية — لا تثبيت صامت.
+  private final AtomicBoolean updCancel = new AtomicBoolean(false);
+  private volatile boolean updBusy = false;
+
+  @PluginMethod
+  public void appInfo(PluginCall call) {
+    JSObject r = new JSObject();
+    try {
+      android.content.pm.PackageInfo pi = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+      r.put("version", pi.versionName);
+      r.put("code", Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
+    } catch (Throwable ignored) {}
+    call.resolve(r);
+  }
+
+  @PluginMethod
+  public void updateDownload(PluginCall call) {
+    final String url = call.getString("url", "");
+    final String name = call.getString("name", "matjari-update.apk");
+    final long size = call.getLong("size", 0L);
+    final String sha = call.getString("sha256", "");
+    if (!url.startsWith("https://github.com/") || name.contains("/") || !name.endsWith(".apk")) { call.reject("رابط غير صالح"); return; }
+    if (updBusy) { call.reject("ثمّة تنزيل جارٍ"); return; }
+    updBusy = true; updCancel.set(false);
+    io.execute(() -> {
+      java.io.File dir = new java.io.File(getContext().getCacheDir(), "updates");
+      dir.mkdirs();
+      java.io.File dest = new java.io.File(dir, name), part = new java.io.File(dir, name + ".part");
+      try {
+        java.io.File[] old = dir.listFiles();
+        if (old != null) for (java.io.File f : old) if (!f.getName().equals(name) && !f.getName().equals(name + ".part")) f.delete();
+        if (dest.exists() && (size == 0 || dest.length() == size) && (sha.isEmpty() || sha.equalsIgnoreCase(sha256(dest)))) {
+          JSObject r = new JSObject(); r.put("ok", true); r.put("file", dest.getAbsolutePath()); call.resolve(r); return;
+        }
+        long from = part.exists() && part.length() < size ? part.length() : 0;
+        if (from == 0) part.delete();
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        c.setInstanceFollowRedirects(true);
+        c.setConnectTimeout(30000); c.setReadTimeout(60000);
+        c.setRequestProperty("User-Agent", "Matjari-Android");
+        if (from > 0) c.setRequestProperty("Range", "bytes=" + from + "-");
+        int code = c.getResponseCode();
+        if (code != 200 && code != 206) throw new IOException("HTTP " + code);
+        if (code == 200) from = 0;
+        long total = size > 0 ? size : (from + c.getContentLengthLong());
+        try (InputStream in = c.getInputStream(); java.io.FileOutputStream out = new java.io.FileOutputStream(part, from > 0)) {
+          byte[] buf = new byte[65536]; int n; long got = from; long last = 0;
+          while ((n = in.read(buf)) != -1) {
+            if (updCancel.get()) { JSObject r = new JSObject(); r.put("ok", false); r.put("cancelled", true); call.resolve(r); return; }
+            out.write(buf, 0, n); got += n;
+            long now = System.currentTimeMillis();
+            if (now - last > 250 || got == total) {
+              last = now;
+              JSObject e = new JSObject(); e.put("received", got); e.put("total", total);
+              notifyListeners("updateProgress", e);
+            }
+          }
+        }
+        if (size > 0 && part.length() != size) throw new IOException("الحجم لا يطابق");
+        if (!sha.isEmpty() && !sha.equalsIgnoreCase(sha256(part))) { part.delete(); throw new IOException("البصمة لا تطابق المنشورة — حُذفت الحزمة"); }
+        dest.delete();
+        if (!part.renameTo(dest)) throw new IOException("تعذّر حفظ الحزمة");
+        JSObject r = new JSObject(); r.put("ok", true); r.put("file", dest.getAbsolutePath()); call.resolve(r);
+      } catch (Throwable t) {
+        JSObject r = new JSObject(); r.put("ok", false); r.put("error", String.valueOf(t.getMessage())); call.resolve(r);
+      } finally { updBusy = false; }
+    });
+  }
+
+  /** نص صغير من GitHub (قائمة الإصدارات، SHA256SUMS.txt) — بلا قيود CORS في WebView */
+  @PluginMethod
+  public void fetchText(PluginCall call) {
+    final String url = call.getString("url", "");
+    if (!url.startsWith("https://github.com/") && !url.startsWith("https://api.github.com/")) { call.reject("رابط غير مسموح"); return; }
+    io.execute(() -> {
+      try {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        c.setConnectTimeout(15000); c.setReadTimeout(20000);
+        c.setRequestProperty("User-Agent", "Matjari-Android");
+        c.setRequestProperty("Accept", "application/vnd.github+json");
+        int code = c.getResponseCode();
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        try (InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream()) {
+          byte[] b = new byte[16384]; int n; while (in != null && (n = in.read(b)) != -1 && bo.size() < 4_000_000) bo.write(b, 0, n);
+        }
+        JSObject r = new JSObject(); r.put("status", code); r.put("text", bo.toString("UTF-8")); call.resolve(r);
+      } catch (Throwable t) { call.reject(String.valueOf(t.getMessage())); }
+    });
+  }
+
+  @PluginMethod
+  public void updateCancel(PluginCall call) { updCancel.set(true); call.resolve(); }
+
+  /** يفتح مثبّت النظام؛ إن نقص إذن «تثبيت تطبيقات غير معروفة» يفتح إعداده ويعيد needsPermission */
+  @PluginMethod
+  public void updateInstall(PluginCall call) {
+    java.io.File f = new java.io.File(call.getString("file", ""));
+    java.io.File dir = new java.io.File(getContext().getCacheDir(), "updates");
+    JSObject r = new JSObject();
+    try {
+      if (!f.exists() || !dir.getCanonicalPath().equals(f.getParentFile().getCanonicalPath())) { r.put("ok", false); r.put("error", "الحزمة غير موجودة"); call.resolve(r); return; }
+      if (Build.VERSION.SDK_INT >= 26 && !getContext().getPackageManager().canRequestPackageInstalls()) {
+        Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + getContext().getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(i);
+        r.put("ok", false); r.put("needsPermission", true); call.resolve(r); return;
+      }
+      android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+      Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      getContext().startActivity(i);
+      r.put("ok", true);
+    } catch (Throwable t) { r.put("ok", false); r.put("error", String.valueOf(t.getMessage())); }
+    call.resolve(r);
+  }
+
+  @PluginMethod
+  public void openUrl(PluginCall call) {
+    String url = call.getString("url", "");
+    if (url.startsWith("https://github.com/") || url.startsWith("https://codeberg.org/") || url.startsWith("https://gnutux.codeberg.page/")) {
+      try { getContext().startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) {}
+    }
+    call.resolve();
+  }
+
+  // v2.9.10: مشاركة التطبيق نفسه (ملف APK المثبّت) — بلوتوث، Nearby Share، تيليغرام…
+  // تُنسخ الحزمة من sourceDir إلى cache/share (cache-path في FileProvider) ثم نافذة المشاركة.
+  @PluginMethod
+  public void shareApk(PluginCall call) {
+    final String title = call.getString("title", "مشاركة متجري");
+    io.execute(() -> {
+      JSObject r = new JSObject();
+      try {
+        android.content.pm.ApplicationInfo ai = getContext().getApplicationInfo();
+        String ver = "";
+        try { ver = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0).versionName; } catch (Throwable ignored) {}
+        java.io.File dir = new java.io.File(getContext().getCacheDir(), "share");
+        dir.mkdirs();
+        java.io.File[] old = dir.listFiles();
+        if (old != null) for (java.io.File f : old) f.delete();
+        java.io.File out = new java.io.File(dir, "matjari-" + (ver == null || ver.isEmpty() ? "app" : ver.replaceAll("[^0-9A-Za-z._-]", "")) + ".apk");
+        try (InputStream in = new java.io.FileInputStream(ai.sourceDir); java.io.OutputStream os = new java.io.FileOutputStream(out)) {
+          byte[] b = new byte[65536]; int n;
+          while ((n = in.read(b)) != -1) os.write(b, 0, n);
+        }
+        android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", out);
+        Intent send = new Intent(Intent.ACTION_SEND).setType("application/vnd.android.package-archive")
+          .putExtra(Intent.EXTRA_STREAM, uri)
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent chooser = Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        getContext().startActivity(chooser);
+        r.put("ok", true);
+      } catch (Throwable t) { r.put("ok", false); r.put("error", String.valueOf(t.getMessage())); }
+      call.resolve(r);
+    });
+  }
+
+  private static String sha256(java.io.File f) throws Exception {
+    java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+    try (InputStream in = new java.io.FileInputStream(f)) {
+      byte[] b = new byte[65536]; int n;
+      while ((n = in.read(b)) != -1) md.update(b, 0, n);
+    }
+    StringBuilder sb = new StringBuilder();
+    for (byte x : md.digest()) sb.append(String.format("%02x", x));
+    return sb.toString();
+  }
+
   @Override protected void handleOnDestroy() {
     for (Conn c : socks.values()) c.close();
     socks.clear();

@@ -38,6 +38,8 @@ const PERMISSIONS = [
   '    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />',
   '    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
   '    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />',
+  // v2.9.10: التحديث من داخل التطبيق (فتح مثبّت النظام على الـAPK المنزَّل)
+  '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
 ];
 
 // أضف الصلاحيات غير الموجودة فقط (لا تكرار)
@@ -117,4 +119,37 @@ if (!xml2.includes('application/json')) {
   console.log('  ✅ أُضيف: intent-filter لملفات JSON (النسخ الاحتياطية)');
 } else {
   console.log('  ⏭️  موجود: intent-filter للـ JSON');
+}
+
+// ── v2.9.10: رقم الإصدار + التوقيع بالمفتاح الدائم ──
+// versionCode = 2.9.10 ⇒ 20910 (يجب أن يزيد مع كل إصدار وإلا يرفض أندرويد التحديث).
+// المفتاح خارج المستودع: ~/.matjari-keys/signing.properties (لا يُرفع أبداً). بدونه
+// يقع البناء إلى مفتاح debug لهذا الحاسوب، والناتج لا يصلح للتوزيع.
+{
+  const GRADLE = path.join(__dirname, '..', 'android', 'app', 'build.gradle');
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf-8'));
+  const [ma, mi, pa] = String(pkg.version).split(/[.-]/).map(n => parseInt(n, 10) || 0);
+  const code = ma * 10000 + mi * 100 + pa;
+  let g = fs.readFileSync(GRADLE, 'utf-8');
+  g = g.replace(/versionCode \d+/, `versionCode ${code}`).replace(/versionName "[^"]*"/, `versionName "${pkg.version}"`);
+  if (!g.includes('matjariSigning')) {
+    g = g.replace('    buildTypes {', `    def matjariSigning = new File(System.getProperty("user.home"), ".matjari-keys/signing.properties")
+    if (matjariSigning.exists()) {
+        def p = new Properties(); matjariSigning.withInputStream { p.load(it) }
+        signingConfigs {
+            permanent {
+                storeFile file(p.getProperty("storeFile"))
+                storePassword p.getProperty("storePassword")
+                keyAlias p.getProperty("keyAlias")
+                keyPassword p.getProperty("keyPassword")
+            }
+        }
+    } else {
+        logger.warn("تنبيه: المفتاح الدائم غير موجود (~/.matjari-keys) — التوقيع بمفتاح debug لا يصلح للتوزيع")
+    }
+    buildTypes {`);
+    g = g.replace(/release \{\n(\s*)minifyEnabled false/, (m, sp) => `release {\n${sp}if (matjariSigning.exists()) signingConfig signingConfigs.permanent\n${sp}minifyEnabled false`);
+  }
+  fs.writeFileSync(GRADLE, g, 'utf-8');
+  console.log(`  ✅ الإصدار ${pkg.version} (versionCode ${code}) والتوقيع الدائم`);
 }
